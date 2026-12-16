@@ -1,293 +1,334 @@
-# 🤖 DBA Agent: Autonomous Relational Database Architect
+# DBA Agent: Autonomous Relational Database Architect
 
-[](https://dotnet.microsoft.com/)
-[](https://www.postgresql.org/)
-[](https://www.docker.com/)
-[](https://spectreconsole.net/)
-[](https://shirazu.ac.ir/)
+![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-required%20for%20validation-2496ED?logo=docker&logoColor=white)
+![Spectre.Console](https://img.shields.io/badge/UI-Spectre.Console-blueviolet)
 
-An intelligent, state-driven command-line agent engineered in C# (.NET) that transforms natural language problem briefs into production-grade relational database architectures. The agent conducts iterative technical interviews, benchmarks DBMS engines, generates complete design documentation (with rendered Mermaid ER diagrams), propagates revisions across all artifacts simultaneously, outputs dialect-pure SQL, and automatically validates scripts against a live database instance with self-healing error repair.
+A state-driven command-line agent written in C# (.NET 10) that turns a plain-language problem brief into a complete relational database design. It interviews you about the requirements, compares DBMS engines, writes the design documentation (with Mermaid ER diagrams), propagates your revisions across every artifact, generates dialect-specific `schema.sql` and `seed.sql`, and finally **runs both scripts on a real PostgreSQL instance**, asking the LLM to repair any error it hits.
 
-Developed as an individual project for the **Database Laboratory** course at **Shiraz University** (Fall 2026).
+Built as an individual project for the **Database Laboratory** course at **Shiraz University** (Fall 2026).
 
 - **Instructor:** Dr. Farnush Manavi
 - **Grader:** Ali Bagherieh
 
 ---
 
-## 🏛️ System Architecture
+## Table of Contents
 
-The agent is organized as a deterministic **Finite State Machine (FSM)**. Rather than relying on fragile single-shot prompts, the workflow guides the design process through 6 sequential, durable stages paired with an automated DBMS validation engine:
+- [How It Works](#how-it-works)
+- [Key Features](#key-features)
+- [Tech Stack](#tech-stack)
+- [Repository Structure](#repository-structure)
+- [Getting Started](#getting-started)
+- [Usage](#usage)
+- [Generated Artifacts](#generated-artifacts)
+- [Live Validation (Bonus)](#live-validation-bonus)
+- [LLM Usage and Cost](#llm-usage-and-cost)
+- [Known Limitations](#known-limitations)
+- [Documentation](#documentation)
+- [License and Academic Integrity](#license-and-academic-integrity)
+
+---
+
+## How It Works
+
+The agent is a deterministic **finite state machine**. Instead of one giant prompt, the design process moves through six durable stages, followed by an optional validation step. The state is saved to disk after every stage, so a session can be interrupted and resumed.
 
 ```text
  ┌─────────────┐     ┌──────────────┐     ┌────────────────┐
  │   Stage 1   │ ──> │   Stage 2    │ ──> │    Stage 3     │
  │   Intake    │     │  Interview   │     │ DBMS Selection │
  └─────────────┘     └──────────────┘     └────────────────┘
-   Actors, Entities    7-Category Q&A       Decision Matrix
-   & Processes         Stopping Heuristic   PostgreSQL vs All
-                            │
-                            ▼
+  Actors, entities,   7 question           Compares 4 DBMSs,
+  processes           categories, 2-4      defaults to
+                      rounds               PostgreSQL
+                                                  │
+                                                  ▼
  ┌─────────────┐     ┌──────────────┐     ┌────────────────┐
  │   Stage 6   │ <── │   Stage 5    │ <── │    Stage 4     │
- │ SQL + Seed  │     │Revision Loop │     │  Design Docs   │
+ │ SQL + Seed  │     │ Revision Loop│     │  Design Docs   │
  └─────────────┘     └──────────────┘     └────────────────┘
-  schema.sql (DDL)    Multi-File Impact    conceptual-model.md
-  seed.sql (DML)      changelog.md Stamped  logical-schema.md
-        │                                  normalization.md
+  schema.sql          Impact analysis,     conceptual-model.md
+  seed.sql            multi-file update,   logical-schema.md
+        │             changelog.md         normalization.md
         ▼                                  assumptions.md
  ┌────────────────────────────────────────┐
- │   Bonus (+15%): Real DBMS Validation   │
- │   PostgreSQL (Docker) via Npgsql       │
- │   Self-Healing Error Repair Loop       │
+ │  Bonus: validation on real PostgreSQL  │
+ │  Docker + Npgsql, self-healing repair  │
  └────────────────────────────────────────┘
 ```
 
+| Stage | What happens |
+|---|---|
+| **1. Intake** | Extracts actors, entities and processes from your description. |
+| **2. Interview** | Asks 4 to 6 questions per round across 7 categories. At least 2 and at most 4 rounds; an LLM evaluator returns JSON (`status`, `reasoning`) to decide when the requirements are sufficient. Produces `requirements.md`. |
+| **3. DBMS selection** | Scores PostgreSQL, SQL Server, MySQL and SQLite against the requirements and records the choice with a `[SELECTED_DBMS: X]` tag. Produces `dbms-choice.md`. |
+| **4. Design docs** | Generates the conceptual model, logical schema, normalization analysis and assumptions, one after another, so each builds on the previous one. |
+| **5. Revision loop** | You describe a change. An impact-analysis prompt returns JSON listing the affected files, each one is regenerated, and the change is logged in `changelog.md`. A revision can also switch the DBMS. |
+| **6. SQL generation** | Writes `schema.sql` for the chosen DBMS, then `seed.sql` generated from the finished DDL. |
+| **Bonus** | Executes both scripts on a PostgreSQL container and repairs failures automatically. |
+
 ---
 
-## ✨ Key Features
+## Key Features
 
-- **Decoupled Scriban Prompting:** Zero prompt strings hardcoded in C#. All prompts live in external `.scriban` templates with dynamic directory resolution across environments.
-- **Durable Session Hydration:** State is continuously persisted to `output/state.json`. If execution is interrupted, the agent resumes exactly where it left off.
-- **Provider-Agnostic LLM Client:** Compatible with GapGPT (Iranian gateway), OpenAI, Azure OpenAI, and local Ollama instances via standard `appsettings.json` configuration without code changes.
-- **Atomic Revision Propagation:** Modifying an entity or adding tips in Stage 5 automatically updates `conceptual-model.md`, `logical-schema.md`, `normalization.md`, and `assumptions.md` in unison, logging every change to `changelog.md`.
-- **Deterministic Output Sanitization (`TextSanitizer`):** Programmatically strips outermost markdown code fences while preserving internal ```` ```mermaid ```` diagrams and SQL statements.
-- **Self-Healing Real DBMS Validation (+15% Bonus):** Executes `schema.sql` and `seed.sql` on a live PostgreSQL Docker container. If a constraint or syntax error occurs, the agent captures the engine error code and prompts the LLM to patch both scripts in an automated retry loop.
+- **Prompts live outside the code.** There are no prompt strings in C#. All 15 prompts plus a shared Mermaid rules fragment are external [Scriban](https://github.com/scriban/scriban) templates in `DbaAgent.Cli/prompts/`.
+- **Durable sessions.** State is stored in `output/<project>/state.json`. The start menu lets you resume any earlier project.
+- **Multiple projects.** Each scenario gets its own workspace folder, so you can design a clinic, a gym and a library side by side.
+- **Provider-agnostic LLM client.** Any OpenAI-compatible endpoint works (Gemini, OpenAI, GapGPT, Azure OpenAI, local Ollama). Only `appsettings.json` changes. Calls are retried up to `MaxAttempts` times, with `Retry-After` handling for HTTP 429.
+- **Atomic revision propagation.** One requested change updates every affected design file and appends an entry to `changelog.md`.
+- **Deterministic output cleanup (`TextSanitizer`).** Strips outer markdown code fences, removes `<think>` blocks, and repairs common Mermaid ER syntax mistakes (quoted relationship labels, normalized attribute lines, closed entity blocks) so diagrams render.
+- **Full audit log.** Every LLM call (stage, attempt, prompts, response, duration, success flag, error) is appended to `logs/llm_calls.jsonl`.
+- **Self-healing validation.** `schema.sql` and `seed.sql` are run on real PostgreSQL. On failure, the exact engine error (code, line, detail) is sent back to the LLM for a fix, up to a configurable number of attempts.
 
 ---
 
-## 📁 Repository Structure
+## Tech Stack
+
+| Area | Technology |
+|---|---|
+| Language / runtime | C#, .NET 10 |
+| LLM access | [OpenAI .NET SDK](https://www.nuget.org/packages/OpenAI) 2.14.0 (against any OpenAI-compatible endpoint) |
+| Prompt templating | [Scriban](https://www.nuget.org/packages/Scriban) 7.5.3 |
+| Database access | [Npgsql](https://www.nuget.org/packages/Npgsql) 10.0.3 |
+| Terminal UI | [Spectre.Console](https://spectreconsole.net/) |
+| Configuration | `Microsoft.Extensions.Configuration` (JSON + environment variables) |
+| Persistence | `System.Text.Json` (`state.json`) |
+| Test database | Docker, `postgres:16-alpine` |
+
+Default provider in the reference setup: **Google Gemini** through its OpenAI-compatible endpoint (temperature 0.2).
+
+---
+
+## Repository Structure
 
 ```text
 .
-├── prompts/                         # External Scriban prompt templates
-│   ├── stage1_intake_system.scriban
-│   ├── stage1_intake_user.scriban
-│   ├── stage2_interview_questions.scriban
-│   ├── stage2_interview_evaluate.scriban
-│   ├── stage2_synthesize_requirements.scriban
-│   ├── stage3_dbms_selection.scriban
-│   ├── stage4_conceptual.scriban
-│   ├── stage4_logical.scriban
-│   ├── stage4_normalization.scriban
-│   ├── stage4_assumptions.scriban
-│   ├── stage5_impact_analysis.scriban
-│   ├── stage5_update_file.scriban
-│   ├── stage6_schema.scriban
-│   ├── stage6_seed.scriban
-│   └── stage6_sql_repair.scriban
-├── src/
-│   ├── DbaAgent.Cli/                # Spectre.Console presentation & entry point
-│   │   ├── Program.cs
-│   │   └── appsettings.json
-│   └── DbaAgent.Core/               # Agent workflow engine & stage services
-│       ├── Models/                  # State, DTOs, configs
-│       ├── Services/                # LLM client, prompt resolver, sanitizer, DB runner
-│       └── Stages/                  # Stages 1 through 6 + ValidationEngine
-├── output/                          # Generated project deliverables (auto-created)
-│   ├── state.json                   # Serialized FSM state
-│   ├── requirements.md              # Stage 2: Formal requirements spec
-│   ├── dbms-choice.md               # Stage 3: Engine comparison & justification
-│   ├── conceptual-model.md          # Stage 4: ER model & Mermaid diagram
-│   ├── logical-schema.md            # Stage 4: Tables, data types, indexes, diagram
-│   ├── normalization.md             # Stage 4: FDs, 1NF-BCNF proofs, trade-offs
-│   ├── assumptions.md               # Stage 4: Boundaries, soft-deletes, privacy
-│   ├── changelog.md                 # Stage 5: Iterative revision audit trail
-│   ├── schema.sql                   # Stage 6: Dialect-pure executable DDL
-│   └── seed.sql                     # Stage 6: Realistic test fixtures
-├── logs/
-│   └── llm_calls.jsonl              # Full audit log of all prompts, outputs & attempts
-├── docs/
-│   ├── architecture_report.html     # Formal 3-page Architecture Report (PDF export)
-│   └── critique_report.html         # 15% Critique & Self-Correction Report (PDF export)
+├── DbaAgent.sln
+├── DbaAgent.Cli/                    # Entry point and terminal UI
+│   ├── Program.cs
+│   ├── appsettings.example.json     # Copy to appsettings.json and add your key
+│   └── prompts/                     # Scriban templates
+│       ├── mermaid_rules.scriban
+│       ├── stage1_intake_system.scriban
+│       ├── stage1_intake_user.scriban
+│       ├── stage2_interview_questions.scriban
+│       ├── stage2_interview_evaluate.scriban
+│       ├── stage2_synthesize_requirements.scriban
+│       ├── stage3_dbms_selection.scriban
+│       ├── stage4_conceptual.scriban
+│       ├── stage4_logical.scriban
+│       ├── stage4_normalization.scriban
+│       ├── stage4_assumptions.scriban
+│       ├── stage5_impact_analysis.scriban
+│       ├── stage5_update_file.scriban
+│       ├── stage6_schema.scriban
+│       ├── stage6_seed.scriban
+│       └── stage6_sql_repair.scriban
+├── DbaAgent.Core/                   # Workflow engine
+│   ├── Models/                      # SessionState, WorkflowStage, LlmConfig, DbValidationConfig, LlmCallLog
+│   ├── Services/                    # LlmService, PromptService, StateManager, TextSanitizer,
+│   │                                # PostgresValidator, LlmCallLogger (+ interfaces)
+│   ├── Stages/                      # Stage1Intake ... Stage6SqlGeneration, ValidationEngine
+│   └── Validation/                  # DatabaseProvisioner (Docker + per-project DB), DocumentValidator
+├── Documents/                       # Architecture Report and Critique Report (PDF)
+├── output/                          # Generated per-project deliverables (git-ignored)
+├── logs/                            # llm_calls.jsonl audit log (git-ignored)
 └── README.md
 ```
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites
 
-- [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) or higher
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (for the live validation loop)
-- An active API key (GapGPT, OpenAI, or compatible endpoint)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [Docker](https://www.docker.com/products/docker-desktop/) (only needed for the live validation step)
+- An API key for an OpenAI-compatible provider
 
-### 1. Clone the Repository
+### 1. Clone
 
 ```bash
-git clone https://github.com/your-username/DbaAgent.git
+git clone https://github.com/<your-username>/DbaAgent.git
 cd DbaAgent
 ```
 
-### 2. Configure `appsettings.json`
+### 2. Configure
 
-Edit `src/DbaAgent.Cli/appsettings.json`:
+`appsettings.json` is git-ignored because it contains your API key. Create it from the example:
+
+```bash
+cp DbaAgent.Cli/appsettings.example.json DbaAgent.Cli/appsettings.json
+```
+
+Then edit `DbaAgent.Cli/appsettings.json`:
 
 ```json
 {
   "LlmConfig": {
-    "Provider": "GapGPT",
-    "BaseUrl": "https://api.gapgpt.app/v1",
-    "ApiKey": "YOUR_GAPGPT_API_KEY",
-    "ModelName": "gpt-4o-mini",
+    "Provider": "Gemini",
+    "BaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    "ApiKey": "YOUR_API_KEY_HERE",
+    "ModelName": "gemini-2.5-flash",
     "Temperature": 0.2,
     "MaxAttempts": 3
   },
   "DbValidationConfig": {
-    "PostgresConnectionString": "Host=localhost;Port=5433;Database=dba_agent_test;Username=postgres;Password=postgres;",
+    "PostgresConnectionString": "Host=localhost;Port=5433;Database=postgres;Username=postgres;Password=postgres;",
     "MaxRepairAttempts": 3
   }
 }
 ```
 
-> **Switching Providers:** To use native OpenAI, set `"BaseUrl": "https://api.openai.com/v1"` and supply your OpenAI key. For local Ollama, set `"BaseUrl": "http://localhost:11434/v1"` and `"ApiKey": "ollama"`.
+`DbValidationConfig` is optional; the defaults apply when it is omitted. Keep the connection-string port in sync with the Docker port (5433).
 
-### 3. Spin Up Live PostgreSQL Test Container
+**Switching providers** only needs `BaseUrl`, `ApiKey` and `ModelName`:
 
-To test against a clean instance and avoid conflicts with local services on port 5432, run PostgreSQL mapped to port `5433`:
+| Provider | `BaseUrl` |
+|---|---|
+| OpenAI | `https://api.openai.com/v1` |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` |
+| GapGPT | `https://api.gapgpt.app/v1` |
+| Ollama (local) | `http://localhost:11434/v1` (use `"ollama"` as the key) |
+
+You can also keep the key out of the file with an environment variable:
 
 ```bash
-docker run --name pg-test -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=dba_agent_test -p 5433:5432 -d postgres:16-alpine
+export LlmConfig__ApiKey="your-key"      # PowerShell: $env:LlmConfig__ApiKey="your-key"
 ```
 
-### 4. Build and Run
+> **Never commit `appsettings.json`.** If a key was ever shared or committed, rotate it.
+
+### 3. Run
 
 ```bash
 dotnet build
-dotnet run --project src/DbaAgent.Cli
+dotnet run --project DbaAgent.Cli
+```
+
+You do **not** need to start PostgreSQL manually. When you accept the validation step, the agent starts (or creates) a Docker container named `pg-test` on port `5433` by itself. To start it yourself:
+
+```bash
+docker run --name pg-test -e POSTGRES_PASSWORD=postgres -p 5433:5432 -d postgres:16-alpine
 ```
 
 ---
 
-## 🖥️ Example Run Transcript
+## Usage
 
-Below is a transcript demonstrating an end-to-end execution of the agent designing an Online Food Delivery Platform.
+1. Choose **Create new project** (or **Resume project**) and give it a name, for example `clinic`.
+2. Paste your system description. Finish multi-line input by typing `END` on its own line.
+3. Answer the interview questions. The agent decides when it has enough information.
+4. Review the generated design. Use **Request a design modification** as many times as you like; every change is propagated and logged.
+5. Choose **Approve design and proceed to SQL Generation**.
+6. Accept the validation prompt to test the scripts on real PostgreSQL.
+
+A shortened session looks like this:
 
 ```text
-    ____    ____       _          _                               _   
-   |  _ \  | __ )     / \        / \      __ _    ___   _ __    | |_ 
-   | | | | |  _ \    / _ \      / _ \    / _` |  / _ \ | '_ \   | __|
-   | |_| | | |_) |  / ___ \    / ___ \  | (_| | |  __/ | | | |  | |_ 
-   |____/  |____/  /_/   \_\  /_/   \_\  \__, |  \___| |_| |_|   \__|
-                                         |___/                       
-Session ID: 568273a9 | Current Stage: Intake
-
-── Stage 1: System Intake ──────────────────────────────────────────
+── Stage 1: System Intake ──
 Describe the system you need a database for:
-(Paste or type your text. When finished, type END on a new line and press Enter)
-
-I need an online food delivery platform. Customers can browse restaurants, 
-view menus with food categories and items, place orders with delivery addresses, 
-and pay online. Couriers accept orders and deliver them. Restaurants have opening hours.
+(When finished, type END on a new line and press Enter)
+...
 END
-
 ✔ Analyzing requirements and extracting domain entities...
-┌─Intake Domain Summary─────────────────────────────────────────────┐
-│ Actors: Customers, Couriers, Restaurants, Payment Gateway         │
-│ Entities: Customer, Restaurant, Category, FoodItem, Order, Courier │
-│ Processes: Menu Browsing, Order Placement, Dispatch, Payment     │
-└───────────────────────────────────────────────────────────────────┘
-Stage 1 complete! State saved to output/state.json
 
-── Stage 2: Requirements Interview ─────────────────────────────────
-── Interview Round 1 ──
-[Agent asks 6 technical questions regarding cardinalities, ACID limits, and soft deletes]
-Your Answers: [Submitted detailed technical brief]
-✔ Evaluating requirements sufficiency...
-Evaluation: Need at least 2 rounds to verify schedule exception logic.
+── Stage 2: Requirements Interview ──
+── Interview Round 1 ──  (6 questions)
+── Interview Round 2 ──  (follow-ups)
+Evaluation: sufficient information gathered.
 
-── Interview Round 2 ──
-[Agent asks follow-up questions on weekly schedules and fraud constraints]
-Your Answers: [Submitted RestaurantScheduleOverride and card tokenization rules]
-✔ Evaluating requirements sufficiency...
-Evaluation: Agent has determined that sufficient information has been gathered.
-✔ Synthesizing formal requirements specification (requirements.md)...
-Stage 2 Complete! Generated output/requirements.md
-
-── Stage 3: DBMS Selection ─────────────────────────────────────────
-✔ Benchmarking requirements against RDBMS engines...
+── Stage 3: DBMS Selection ──
 Selected DBMS: PostgreSQL
-┌─DBMS Decision: PostgreSQL────────────────────────────────────────┐
-│ Evaluated: PostgreSQL (10/10), SQL Server (8/10), MySQL (7/10),    │
-│ SQLite (4/10). PostgreSQL selected for native partial unique      │
-│ indexes, TIMESTAMPTZ, and high-concurrency MVCC locking.          │
-└───────────────────────────────────────────────────────────────────┘
-Stage 3 Complete! Written to output/dbms-choice.md
 
-── Stage 4: Design Documentation ───────────────────────────────────
-✔ Authoring conceptual model and Mermaid ER diagram (conceptual-model.md)...
-✔ Translating to DBMS-specific logical schema (logical-schema.md)...
-✔ Performing 1NF-BCNF normalization & functional dependency analysis (normalization.md)...
-✔ Documenting design assumptions and boundary conditions (assumptions.md)...
-Stage 4 Complete! Generated 4 design artifacts in output/
+── Stage 4: Design Documentation ──
+✔ conceptual-model.md  ✔ logical-schema.md  ✔ normalization.md  ✔ assumptions.md
 
-── Stage 5: Revision Loop ──────────────────────────────────────────
-What would you like to do?
+── Stage 5: Revision Loop ──
 > Request a design modification
-Describe the requested design modification:
-Add support for customer tipping for couriers. Customers can add an optional 
-tip amount to an order, and we need to track whether the tip has been paid out.
-END
-
-✔ Propagating revision across affected artifacts...
-Revision Applied: Added courier tip tracking
-Propagated to files: conceptual-model.md, logical-schema.md, normalization.md, assumptions.md
-Entry appended to output/changelog.md
-
-What would you like to do?
+Revision applied; propagated to the affected files; entry added to changelog.md
 > Approve design and proceed to SQL Generation
-Design explicitly approved! Advancing to Stage 6 (SQL Generation)...
 
-── Stage 6: SQL Generation ─────────────────────────────────────────
-✔ Authoring DDL script (schema.sql) for PostgreSQL...
-✔ Synthesizing realistic seed dataset (seed.sql) for PostgreSQL...
-Stage 6 Complete! Generated SQL artifacts in output/
+── Stage 6: SQL Generation ──
+✔ schema.sql  ✔ seed.sql
 
-── Bonus (+15%): Real DBMS Validation Loop ──────────────────────────
-Would you like to run automated live validation against the real DBMS instance? [y/n] (y): y
-✔ Executing schema and seed scripts in real DBMS...
-SUCCESS: Both schema.sql and seed.sql executed cleanly with 0 errors in the live database!
-
-── Pipeline Execution Completed ────────────────────────────────────
-┌─────────────────────┬───────────────────────────────────────────┬────────┐
-│ Artifact            │ Description                               │ Status │
-├─────────────────────┼───────────────────────────────────────────┼────────┤
-│ requirements.md     │ Synthesized requirements specification   │ Ready  │
-│ dbms-choice.md      │ Comparison matrix & PostgreSQL justification│ Ready  │
-│ conceptual-model.md │ Conceptual entities & Mermaid ER diagram  │ Ready  │
-│ logical-schema.md   │ Tables, types, constraints, ER diagram    │ Ready  │
-│ normalization.md    │ Functional dependencies & 1NF-BCNF proofs │ Ready  │
-│ assumptions.md      │ System boundaries & soft-delete rules     │ Ready  │
-│ changelog.md        │ Historical log of all propagated revisions│ Ready  │
-│ schema.sql          │ Executable DDL script for PostgreSQL      │ Ready  │
-│ seed.sql            │ Realistic test fixtures with zero dummies │ Ready  │
-└─────────────────────┴───────────────────────────────────────────┴────────┘
+── Bonus: Real DBMS Validation Loop ──
+SUCCESS: schema.sql and seed.sql executed cleanly on PostgreSQL.
 ```
 
 ---
 
-## 🧪 Testing & Verification Checklist
+## Generated Artifacts
 
-All deliverables generated by the agent conform to the course quality checklist:
+Each project gets its own folder, `output/<project>/`:
 
-- [x] **Zero SQL Execution Errors:** Both `schema.sql` and `seed.sql` run in sequence on PostgreSQL 16 with 0 errors.
-- [x] **Relational Rigor:** Normal form evaluated to at least 3NF; deliberate denormalizations (e.g. `orders.total_amount`) are formally justified.
-- [x] **Mermaid Compatibility:** All relationship labels are strictly double-quoted (e.g., `ORDER ||--|| PAYMENT : "corresponds to"`), preventing parser crashes.
-- [x] **Realistic Data:** `seed.sql` populates every table with realistic addresses, names, and phone numbers without placeholder strings (`test1`, `dummy`).
-- [x] **Advanced Constraints:** Partial unique indexes enforce business rules directly at the storage layer (`UNIQUE (customer_id) WHERE (is_default = TRUE AND is_active = TRUE)`).
-
----
-
-## 📜 Course Documentation Deliverables
-
-Detailed reports required by the syllabus are available in the repository:
-
-1. **Architecture Report (`docs/architecture_report.html`):** 3-page overview of the state-machine orchestrator, Scriban engine, session persistence, and system limitations.
-2. **Critique Report (`docs/critique_report.html`):** 15% evaluation report detailing 5 concrete LLM flaws encountered during development and their architectural fixes.
+| File | Stage | Contents |
+|---|---|---|
+| `state.json` | all | Serialized session state (used for resume) |
+| `requirements.md` | 2 | Formal requirements specification |
+| `dbms-choice.md` | 3 | DBMS comparison and justification |
+| `conceptual-model.md` | 4 | Entities, relationships, Mermaid ER diagram |
+| `logical-schema.md` | 4 | Tables, types, keys, indexes, diagram |
+| `normalization.md` | 4 | Functional dependencies, normal-form analysis, deliberate denormalizations |
+| `assumptions.md` | 4 | Boundaries, soft-delete rules, ambiguities |
+| `changelog.md` | 5 | Audit trail of every revision |
+| `schema.sql` | 6 | Executable DDL for the chosen DBMS |
+| `seed.sql` | 6 | Realistic sample data in foreign-key order |
 
 ---
 
-## ⚖️ License & Academic Integrity
+## Live Validation (Bonus)
 
-This project is submitted as an individual assignment for the Database Laboratory course at Shiraz University. All code, prompt architectures, and documentation were designed and implemented by the student. External libraries and tools are credited in accordance with course policies.
+The validation engine closes the loop between generated SQL and a real database:
+
+1. `DatabaseProvisioner` makes sure the Docker container is running on port 5433 and creates one database per project (`dba_agent_<project>`).
+2. `PostgresValidator` runs `schema.sql`, then `seed.sql`, through Npgsql.
+3. On an error, the PostgreSQL error code, message, line and detail are passed to `stage6_sql_repair.scriban`, the LLM returns corrected script(s), and the run is retried.
+4. This repeats up to `MaxRepairAttempts` (default 3). Every attempt appears in `logs/llm_calls.jsonl` as `ValidationLoop_Failure`, `ValidationLoop_Repair` or `ValidationLoop_Success`.
+
+Typical errors the loop has fixed in practice: tables created in the wrong dependency order (`42P01`), seed values that do not match an enum (`22P02`), duplicate type creation after a partial run (`42710`), and unique-constraint collisions in seed data (`23505`).
+
+Only PostgreSQL has a validator at the moment.
+
+---
+
+## LLM Usage and Cost
+
+The code logs prompts and responses but not provider-reported token counts, so the figures below are **estimates** (about 4 characters per token) from the audit log of seven complete projects:
+
+| Metric | Value |
+|---|---|
+| LLM calls | about 157 (152 successful) |
+| Input tokens | about 500,000 |
+| Output tokens | about 184,000 |
+| Total | about 680,000 |
+| Average per project | about 22 calls, 95,000 to 100,000 tokens |
+| Total model response time | about 45 minutes |
+
+Stages 4 and 6 are the most expensive, since each passes the previous documents back into the prompt. Using a flash/mini-class model keeps a full project very cheap.
+
+---
+
+## Known Limitations
+
+- Live validation supports **PostgreSQL only**. If another DBMS is selected, SQL is still generated but validation is not available.
+- Token usage is estimated from text length, not read from the provider's usage metadata.
+- LLM output is non-deterministic; complex schemas may need all repair attempts, and a failed validation can still require a manual fix.
+- Mermaid repair is regex-based and covers the common failure patterns, not every possible one.
+
+---
+
+## Documentation
+
+The `Documents/` folder contains the two reports required by the course:
+
+1. **DBA Agent Architecture Report:** the state machine, Scriban prompt layer, session persistence, validation loop and limitations.
+2. **DBA Agent Critique Report:** the LLM failures met during development and the architectural fixes for each.
+
+---
+
+## License and Academic Integrity
+
+This project was submitted as an individual assignment for the Database Laboratory course at Shiraz University. The code, prompt architecture and documentation were designed and implemented by the author. External libraries and tools are credited in accordance with course policy.
