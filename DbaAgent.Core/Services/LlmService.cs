@@ -3,11 +3,19 @@ using System.Diagnostics;
 using DbaAgent.Core.Models;
 using OpenAI;
 using OpenAI.Chat;
+using System.ClientModel.Primitives;
 
 namespace DbaAgent.Core.Services;
 
 public sealed class LlmService : ILlmService
 {
+    private const int RateLimitStatusCode = 429;
+    private const int BaseRetryDelaySeconds = 1;
+    private const int BaseRateLimitDelaySeconds = 15;
+    private const int MaxRateLimitDelaySeconds = 60;
+    private const int NetworkTimeoutSeconds = 45;
+    private const int ServiceUnavailableStatusCode = 503;
+
     readonly private ChatClient _chatClient;
     readonly private LlmConfig _config;
     readonly private LlmCallLogger _logger;
@@ -19,7 +27,9 @@ public sealed class LlmService : ILlmService
 
         var clientOptions = new OpenAIClientOptions
         {
-            Endpoint = new Uri(config.BaseUrl)
+            Endpoint = new Uri(config.BaseUrl),
+            NetworkTimeout = TimeSpan.FromSeconds(NetworkTimeoutSeconds),
+            RetryPolicy = new ClientRetryPolicy(maxRetries: 0)
         };
 
         var client = new OpenAIClient(new ApiKeyCredential(config.ApiKey), clientOptions);
@@ -50,7 +60,14 @@ public sealed class LlmService : ILlmService
                 var completion = await _chatClient.CompleteChatAsync(messages, options);
                 stopwatch.Stop();
 
-                var responseText = completion.Value.Content[0].Text;
+                var rawText = completion.Value.Content.FirstOrDefault()?.Text;
+
+                if (string.IsNullOrWhiteSpace(rawText))
+                {
+                    throw new InvalidOperationException($"Model '{_config.ModelName}' returned an empty response.");
+                }
+
+                var responseText = TextSanitizer.StripThinkingBlocks(rawText);
 
                 await _logger.LogAsync(new LlmCallLog(
                     Timestamp: DateTime.UtcNow,
@@ -89,10 +106,31 @@ public sealed class LlmService : ILlmService
                         ex);
                 }
 
-                await Task.Delay(1000 * attempt);
+                await Task.Delay(GetRetryDelay(ex, attempt));
             }
         }
 
         throw new InvalidOperationException($"Exhausted retry attempts for stage '{stageName}'.");
+    }
+
+    private static TimeSpan GetRetryDelay(Exception ex, int attempt)
+    {
+        if (ex is not ClientResultException { Status: RateLimitStatusCode } clientEx)
+        {
+            return TimeSpan.FromSeconds(5 * attempt);
+        }
+
+        var rawResponse = clientEx.GetRawResponse();
+
+        if (rawResponse is not null &&
+            rawResponse.Headers.TryGetValue("Retry-After", out var retryAfter) &&
+            int.TryParse(retryAfter, out var retryAfterSeconds) &&
+            retryAfterSeconds > 0)
+        {
+            return TimeSpan.FromSeconds(Math.Min(retryAfterSeconds, MaxRateLimitDelaySeconds));
+        }
+
+        var backoffSeconds = Math.Min(BaseRateLimitDelaySeconds * attempt, MaxRateLimitDelaySeconds);
+        return TimeSpan.FromSeconds(backoffSeconds);
     }
 }

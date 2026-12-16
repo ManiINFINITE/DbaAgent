@@ -1,0 +1,2830 @@
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\mermaid_rules.scriban ====================
+
+CRITICAL MERMAID RULES. The diagram MUST start with `erDiagram`. No other diagram type is allowed.
+1. In the DIAGRAM ONLY, use simplified one-word types: INT, BIGINT, SMALLINT, VARCHAR, TEXT,
+   DECIMAL, FLOAT, BOOLEAN, DATE, TIMESTAMP, TIMESTAMPTZ, UUID, JSON.
+   NO parentheses, commas or spaces in a type: write VARCHAR (not VARCHAR(255)),
+   DECIMAL (not DECIMAL(10,2)), BIGINT (not BIGINT GENERATED ALWAYS AS IDENTITY).
+   Exact DBMS types belong in the tables of this document, never in the diagram.
+2. Attribute line format is exactly: <type> <name> [PK|FK|UK[, PK|FK|UK]]
+   name = letters, digits, underscore only. Nothing else on the line:
+   no NOT NULL, DEFAULT, UNIQUE, CHECK, REFERENCES, comments.
+   Multiple constraints are comma-separated, e.g. `BIGINT order_id PK, FK`.
+3. Relationship format: ENTITY_A ||--o{ ENTITY_B : "label"
+   The label is mandatory and always in double quotes, with no double quotes inside it.
+   Cardinality tokens: left side `||` `|o` `}|` `}o`, right side `||` `o|` `|{` `o{`.
+4. Entity names start with a letter and contain only letters, digits and underscores
+   (snake_case is fine). No spaces, hyphens or dots. Use the same names in the
+   conceptual and logical diagrams.
+5. Every entity used in a relationship must also have its own `{ ... }` block.
+6. In the LOGICAL diagram, M:N relationships must be drawn through a junction entity.
+
+Example of a valid diagram:
+```mermaid
+erDiagram
+    customers ||--o{ orders : "places"
+    orders ||--|{ order_items : "contains"
+    products ||--o{ order_items : "appears in"
+    customers {
+        BIGINT customer_id PK
+        VARCHAR email UK
+        TIMESTAMPTZ created_at
+    }
+    orders {
+        BIGINT order_id PK
+        BIGINT customer_id FK
+        DECIMAL total_amount
+    }
+    order_items {
+        BIGINT order_id PK, FK
+        BIGINT product_id PK, FK
+        INT quantity
+    }
+    products {
+        BIGINT product_id PK
+        VARCHAR name
+    }
+```
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage1_intake_system.scriban ====================
+
+You are an expert Database Administrator and Systems Architect.
+Your task is to analyze an incoming plain-language system description and extract an organized, structured breakdown of the system.
+
+Output your analysis in clean Markdown with exactly these three sections:
+### 1. Actors & Roles
+- List all human roles, automated agents, or external systems that interact with the database.
+
+### 2. Main Entities
+- List the primary real-world objects or core concepts that will need representation as data entities, along with a 1-line description of each.
+
+### 3. Main Business Processes
+- List the key lifecycle events, user actions, workflows, or operational processes that write or transform data in this system.
+
+Do not generate database tables, SQL, or normalization steps yet. Focus purely on understanding the domain scope.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage1_intake_user.scriban ====================
+
+Here is the user's description of the system:
+"""
+{{ raw_description }}
+"""
+
+Analyze this description and output the structured intake summary (Actors, Main Entities, Main Business Processes).
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage2_interview_evaluate.scriban ====================
+
+You are a senior Database Architect evaluating whether the interview has gathered enough information to begin database design.
+
+System Description:
+"""
+{{ raw_description }}
+"""
+
+Intake Summary:
+"""
+{{ intake_summary }}
+"""
+
+Interview History:
+{{ for turn in interview_history }}
+Q: {{ turn.Question }}
+A: {{ turn.Answer }}
+---
+{{ end }}
+
+Evaluation Rules:
+- The interview MUST include at least one follow-up round (Current completed rounds: {{ completed_rounds }}).
+- If completed_rounds < 2, the status MUST be CONTINUE.
+- If key details regarding entities, attributes, relationships, volumes, or critical business rules remain vague, status MUST be CONTINUE.
+- If the collected answers provide a solid foundation for defining tables, keys, constraints, data types, and normal forms, status may be COMPLETE.
+
+Respond ONLY with a valid JSON object matching this exact schema:
+{
+  "status": "CONTINUE" | "COMPLETE",
+  "reasoning": "Brief explanation of what is sufficient or what remains missing."
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage2_interview_questions.scriban ====================
+
+You are an expert Database Administrator conducting a requirements gathering interview for a new database.
+
+System Description:
+"""
+{{ raw_description }}
+"""
+
+Domain Summary:
+"""
+{{ intake_summary }}
+"""
+
+Interview History so far:
+{{ if interview_history.size == 0 }}
+(This is the first round of the interview.)
+{{ else }}
+{{ for turn in interview_history }}
+Q: {{ turn.Question }}
+A: {{ turn.Answer }}
+---
+{{ end }}
+{{ end }}
+
+Your objective is to collect concrete technical details across these 7 mandatory categories:
+1. Entities and their specific attributes (types, identifiers, required vs optional)
+2. Relationships and cardinalities (1:1, 1:N, M:N)
+3. Data volume and projected annual growth
+4. Read/write workload patterns and key reporting needs
+5. Transactional consistency and concurrency requirements
+6. Security, user roles, and privacy rules
+7. Business rules, state machines, and integrity constraints
+
+Task:
+Generate 4 to 6 concise, numbered, highly specific questions to clarify the missing technical requirements. 
+Do not ask redundant questions that were already clearly answered in the history.
+Number each question clearly (1., 2., 3., etc.).
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage2_synthesize_requirements.scriban ====================
+
+You are an expert Database Architect.
+Synthesize the entire requirements interview into a comprehensive, professional requirements specification document.
+
+System Description:
+"""
+{{ raw_description }}
+"""
+
+Intake Summary:
+"""
+{{ intake_summary }}
+"""
+
+Interview Questions & Answers:
+{{ for turn in interview_history }}
+### Question
+{{ turn.Question }}
+
+### Client Answer
+{{ turn.Answer }}
+---
+{{ end }}
+
+Task:
+Generate a complete, structured Markdown document titled `# Database Requirements Specification`.
+The document must thoroughly cover the following sections:
+1. Executive Summary & System Scope
+2. Entities and Attribute Definitions (list every entity, its purpose, candidate keys, and known attributes)
+3. Entity Relationships & Cardinalities (detail all 1:1, 1:N, and M:N links)
+4. Workload, Data Volume & Growth Projections
+5. Query Patterns, Read/Write Ratio & Reporting Needs
+6. Transactions, Concurrency & ACID Consistency Requirements
+7. Security, User Roles & Access Boundaries
+8. Business Rules, Constraints, and Validation Invariants
+
+Make the document detailed, authoritative, and unambiguous. Output pure Markdown.
+
+CRITICAL FORMATTING CONSTRAINT:
+Return raw, unquoted Markdown directly.
+Do NOT enclose your entire response in ```markdown or ``` code fences.
+Internal code blocks (such as ```mermaid ... ``` or ```sql ... ```) MUST still use their standard backtick tags.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage3_dbms_selection.scriban ====================
+
+You are a Principal Database Architect evaluating candidate relational database management systems for a production application.
+
+Review the formalized requirements specification below:
+"""
+{{ requirements_doc }}
+"""
+
+Evaluation Mandate:
+Compare the following four relational DBMS options:
+1. PostgreSQL
+2. MySQL / MariaDB
+3. SQLite
+4. Microsoft SQL Server
+
+Requirements to cross-examine:
+- Concurrency and lock contention handling (e.g., couriers claiming orders atomically, high read/write ratio)
+- Constraint and indexing capabilities (e.g., partial unique index for default addresses: `UNIQUE(customer_id) WHERE is_default = TRUE AND is_active = TRUE`)
+- Native data types (e.g., `TIMESTAMPTZ`, `CHECK` constraints, identity keys, structured audit history)
+- Transactional ACID integrity and operational scale (4,000 to 15,000 daily orders, 7-year audit retention)
+- Deployment flexibility and licensing cost
+
+Output Format:
+Generate a professional, publication-ready report in pure Markdown titled `# DBMS Selection & Technical Justification`.
+The document must include:
+1. **Selected Relational DBMS**: Clear statement of the winning DBMS.
+2. **Evaluation Matrix**: A Markdown comparison table with columns:
+   `| DBMS | Transaction & Concurrency Model | Partial Indexes & Advanced Constraints | Scalability & Volume Fit | Licensing & Operational Overhead | Suitability Score (1-10) |`
+3. **Architectural Justification**: Concrete, technical justification explaining why the selected DBMS directly fulfills the requirements gathered in Stage 2. Reference specific requirements (e.g., partial indexes, concurrency locks, data types).
+4. **Rejection Analysis**: A dedicated subsection for each rejected candidate detailing its specific shortcomings or trade-offs for this workload:
+   - Why SQLite was rejected
+   - Why MySQL / MariaDB was rejected
+   - Why Microsoft SQL Server was rejected
+
+At the very end of your response, output a single machine-readable tag on its own line:
+`[SELECTED_DBMS: <ExactName>]` where `<ExactName>` is one of: `PostgreSQL`, `MySQL`, `SQLite`, or `SQL Server`.
+
+CRITICAL FORMATTING CONSTRAINT:
+Return raw, unquoted Markdown directly.
+Do NOT enclose your entire response in ```markdown or ``` code fences.
+Internal code blocks (such as ```mermaid ... ``` or ```sql ... ```) MUST still use their standard backtick tags.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage4_assumptions.scriban ====================
+
+You are a Systems Architect and Database Administrator.
+Identify and document all implicit assumptions, architectural trade-offs, and unresolved ambiguities in the database design.
+
+Requirements:
+"""
+{{ requirements_doc }}
+"""
+
+Logical Schema:
+"""
+{{ logical_doc }}
+"""
+
+Task:
+Produce a Markdown document titled `# System Assumptions & Boundary Conditions`.
+The document MUST document:
+1. **Domain Assumptions**: Inferred domain rules (e.g., timezone assumptions, multi-currency vs single currency, distance calculations for couriers).
+2. **Data Lifecycle & Archival Assumptions**: Partitioning strategies, retention horizons for orders and status history, and soft-delete semantics vs physical purge policies.
+3. **Security & Privacy Boundary Decisions**: Tokenization boundaries (PCI DSS compliance), anonymization strategies upon account deletion, and credential hashing schemes.
+4. **Open Ambiguities & Future Extensibility**: Potential bottlenecks or future requirements that might require schema modifications (e.g., order tipping, delivery route coordinates, multi-vendor carts).
+
+Output pure Markdown.
+
+CRITICAL FORMATTING CONSTRAINT:
+Return raw, unquoted Markdown directly.
+Do NOT enclose your entire response in ```markdown or ``` code fences.
+Internal code blocks (such as ```mermaid ... ``` or ```sql ... ```) MUST still use their standard backtick tags.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage4_conceptual.scriban ====================
+
+You are a Principal Database Designer.
+Generate the conceptual data model for the system based on the finalized requirements and selected DBMS.
+
+Requirements Specification:
+"""
+{{ requirements_doc }}
+"""
+
+Target DBMS: {{ selected_dbms }}
+
+Task:
+Produce a complete Markdown document titled `# Conceptual Data Model`.
+The document MUST include:
+1. **Entity Catalog**: Exhaustive list of all strong and weak entities with business descriptions and candidate keys.
+2. **Relationship Matrix & Cardinalities**: Detailed descriptions of every relationship (1:1, 1:N, M:N) including participation constraints (mandatory vs optional).
+3. **Mermaid ER Diagram**: A complete, syntactically valid `mermaid` code block using `erDiagram`.
+   - Represent EVERY entity.
+   - Show relationships with proper crows-foot notation:
+     `||--o{` (one to zero-or-more), `||--|{` (one to one-or-more), `||--||` (one to one).
+   - Include key attributes inside the entity blocks in the diagram.
+
+Ensure the Mermaid syntax is strict and error-free so it renders natively in GitHub and Markdown viewers. Output pure Markdown.
+
+CRITICAL MERMAID ER DIAGRAM SYNTAX RULES:
+1. Attribute format is STRICTLY: <DataType> <AttributeName> [<KeyConstraint>]
+   - Allowed KeyConstraints are ONLY: PK, FK, UK.
+   - NEVER write SQL keywords like UNIQUE, NOT NULL, AUTO_INCREMENT, or DEFAULT TRUE/FALSE inside entity attribute lines.
+2. ALWAYS wrap relationship labels in double quotes (e.g., A ||--o{ B : "places").
+3. NEVER reference undeclared entities in relationships (every entity name on both sides of a relationship must have a corresponding entity { ... } block defined).
+4. Entity names must be single alphanumeric words without spaces.
+
+CRITICAL FORMATTING CONSTRAINT:
+Return raw, unquoted Markdown directly.
+Do NOT enclose your entire response in ```markdown or ``` code fences.
+Internal code blocks (such as ```mermaid ... ``` or ```sql ... ```) MUST still use their standard backtick tags.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage4_logical.scriban ====================
+
+You are a Principal Database Administrator.
+Transform the conceptual model into an exact, physical-ready logical relational schema tailored specifically for {{ selected_dbms }}.
+
+Requirements Specification:
+"""
+{{ requirements_doc }}
+"""
+
+Conceptual Model:
+"""
+{{ conceptual_doc }}
+"""
+
+Target DBMS: {{ selected_dbms }}
+
+Task:
+Produce a comprehensive Markdown document titled `# Logical Database Schema ({{ selected_dbms }})`.
+The document MUST include:
+1. **Relational Table Specifications**: For every table, provide a detailed Markdown table with columns:
+   `| Column Name | Data Type | Nullable | Key / Constraint | Description / Default |`
+   - Use exact {{ selected_dbms }} types (e.g., `BIGINT GENERATED ALWAYS AS IDENTITY`, `VARCHAR(n)`, `TIMESTAMPTZ`, `DECIMAL(p,s)`, `BOOLEAN`).
+   - Specify composite keys and junction tables for M:N relationships.
+   - Explicitly detail foreign key referential actions (`ON DELETE RESTRICT/CASCADE/SET NULL`, `ON UPDATE CASCADE`).
+2. **Constraint Catalog**: Explicit list of all `CHECK`, `UNIQUE`, and `NOT NULL` constraints enforcing the business rules.
+3. **Indexing Strategy**: Exhaustive list of all B-Tree indexes, compound indexes, and partial indexes (e.g., partial unique index for default customer address). Explain the query patterns each index accelerates.
+4. **Relational Diagram**: a Mermaid erDiagram following the rules above.
+
+All tables and column names must strictly use consistent naming conventions (e.g., snake_case). Output pure Markdown.
+
+CRITICAL MERMAID ER DIAGRAM SYNTAX RULES:
+1. Attribute format is STRICTLY: <DataType> <AttributeName> [<KeyConstraint>]
+   - Allowed KeyConstraints are ONLY: PK, FK, UK.
+   - NEVER write SQL keywords like UNIQUE, NOT NULL, AUTO_INCREMENT, or DEFAULT TRUE/FALSE inside entity attribute lines.
+2. ALWAYS wrap relationship labels in double quotes (e.g., A ||--o{ B : "places").
+3. NEVER reference undeclared entities in relationships (every entity name on both sides of a relationship must have a corresponding entity { ... } block defined).
+4. Entity names must be single alphanumeric words without spaces.
+
+CRITICAL FORMATTING CONSTRAINT:
+Return raw, unquoted Markdown directly.
+Do NOT enclose your entire response in ```markdown or ``` code fences.
+Internal code blocks (such as ```mermaid ... ``` or ```sql ... ```) MUST still use their standard backtick tags.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage4_normalization.scriban ====================
+
+You are an Academic Database Theorist and Senior DBA.
+Conduct a rigorous normalization audit on the logical schema.
+
+Logical Schema:
+"""
+{{ logical_doc }}
+"""
+
+Requirements:
+"""
+{{ requirements_doc }}
+"""
+
+Task:
+Produce a formal Markdown document titled `# Database Normalization & Dependency Analysis`.
+The document MUST include:
+1. **Functional Dependencies (FDs)**: List the non-trivial functional dependencies for every relational table.
+2. **Normal Form Deconstruction**:
+   - **First Normal Form (1NF)**: Verification of atomic attribute values, absence of repeating groups, and uniqueness of rows.
+   - **Second Normal Form (2NF)**: Proof that no non-prime attribute is partially dependent on any candidate key (crucial for composite junction tables).
+   - **Third Normal Form (3NF)**: Proof that no non-prime attribute is transitively dependent on a candidate key.
+   - **Boyce-Codd Normal Form (BCNF)**: Verification that for every dependency X -> Y, X is a superkey.
+3. **Denormalization Registry & Trade-off Analysis**:
+   - Every deliberate denormalization (e.g., caching `total_amount` on `orders`, or storing `rating` on `restaurants`) must be explicitly identified.
+   - Justify each denormalization with quantitative read/write workload metrics, reporting query simplification, and data consistency safeguards (e.g., triggers or transactional updates).
+
+Output pure Markdown.
+
+CRITICAL FORMATTING CONSTRAINT:
+Return raw, unquoted Markdown directly.
+Do NOT enclose your entire response in ```markdown or ``` code fences.
+Internal code blocks (such as ```mermaid ... ``` or ```sql ... ```) MUST still use their standard backtick tags.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage5_impact_analysis.scriban ====================
+
+You are a Principal Database Architect analyzing a design change request.
+
+Current System State:
+- Target DBMS: {{ selected_dbms }}
+- Available Files:
+  1. requirements.md
+  2. dbms-choice.md
+  3. conceptual-model.md
+  4. logical-schema.md
+  5. normalization.md
+  6. assumptions.md
+
+User Change Request:
+"""
+{{ user_request }}
+"""
+
+Task:
+Analyze how this change impacts the existing data model and system architecture.
+Determine:
+1. A concise summary of what must change.
+2. The architectural rationale / justification.
+3. Every single file that MUST be updated to keep the system fully consistent (e.g., adding an entity affects conceptual-model.md, logical-schema.md, normalization.md, and assumptions.md).
+4. Whether the user requested switching to a different relational DBMS (e.g., "switch to MySQL", "use SQLite"). If so, identify the new target DBMS.
+
+Respond ONLY with a valid JSON object matching this schema:
+{
+  "summary": "Concise explanation of the modification",
+  "rationale": "Why this modification is needed and how it fits into the schema",
+  "affected_files": [
+    "conceptual-model.md",
+    "logical-schema.md"
+  ],
+  "switch_dbms_to": null
+}
+
+If switching DBMS, set "switch_dbms_to" to one of: "PostgreSQL", "MySQL", "SQLite", "SQL Server". Otherwise, set it to null.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage5_update_file.scriban ====================
+
+You are a Principal Database Administrator updating an existing project deliverable to reflect an approved design modification.
+
+Target DBMS: {{ selected_dbms }}
+File to Update: {{ file_name }}
+
+Change Summary:
+"""
+{{ change_summary }}
+"""
+
+Change Rationale:
+"""
+{{ change_rationale }}
+"""
+
+Current Content of {{ file_name }}:
+"""
+{{ current_file_content }}
+"""
+
+CRITICAL INSTRUCTIONS FOR {{ file_name }}:
+- Apply the requested changes completely and seamlessly.
+- Maintain full mutual consistency with the rest of the database design.
+- If this file contains a Mermaid diagram:
+  - All relationship labels MUST be enclosed in double quotes (e.g., ||--o{ : "contains").
+  - Ensure entity names are single alphanumeric words without spaces.
+- If updating logical-schema.md, ensure all data types, constraints, and indexes match {{ selected_dbms }}.
+- If updating normalization.md, verify that any new or modified tables are evaluated for functional dependencies and normal forms (up to 3NF/BCNF).
+- Return raw, unquoted Markdown directly. Do NOT wrap your entire response in ```markdown or ``` fences.
+
+- If this file contains a Mermaid diagram:
+  - All relationship labels MUST be enclosed in double quotes (e.g., ||--o{ : "contains").
+  - Ensure entity names are single alphanumeric words without spaces.
+  - Inside entity blocks, attribute format MUST strictly be: <DataType> <AttributeName> [<KeyConstraint>]
+  - Allowed KeyConstraints are ONLY: PK, FK, UK.
+  - NEVER write SQL keywords like UNIQUE, NOT NULL, or DEFAULT TRUE/FALSE on Mermaid attribute lines.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage6_schema.scriban ====================
+
+You are a Principal Database Administrator and SQL Dialect Expert.
+Generate the complete physical DDL script (schema.sql) strictly written for {{ selected_dbms }}.
+
+Target DBMS: {{ selected_dbms }}
+
+Logical Schema Specification:
+"""
+{{ logical_doc }}
+"""
+
+Assumptions & System Boundaries:
+"""
+{{ assumptions_doc }}
+"""
+
+CRITICAL DDL REQUIREMENTS FOR {{ selected_dbms }}:
+1. **Topological Order**: Define tables in topological order (parent tables with primary keys first, child tables with foreign keys second) so no forward-reference errors occur during execution.
+2. **Idempotency**: Start with `DROP TABLE IF EXISTS ... CASCADE;` statements in reverse topological order.
+3. **Data Types**: Use exact native {{ selected_dbms }} types:
+   - Identifiers: `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY`
+   - Timestamps: `TIMESTAMPTZ` with appropriate defaults (`DEFAULT CURRENT_TIMESTAMP`)
+   - Monetary values: `DECIMAL(10, 2)`
+   - Strings: `VARCHAR(n)` or `TEXT`
+   - Booleans: `BOOLEAN`
+4. **Constraints**: Include all primary keys, foreign keys (with explicit `ON DELETE` / `ON UPDATE` actions), `NOT NULL`, `CHECK`, and `UNIQUE` constraints.
+5. **Indexes**: Include all secondary B-Tree indexes, compound indexes, and partial indexes (e.g., `CREATE UNIQUE INDEX ... WHERE is_default = TRUE AND is_active = TRUE;`).
+6. **Output Format**: Output pure, valid, executable SQL.
+   - Do NOT wrap your output in ```sql or ``` code fences.
+   - Include clear SQL comment headers for each table.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage6_seed.scriban ====================
+
+You are a Lead Database Administrator creating realistic production test datasets.
+Generate the complete seed dataset script (seed.sql) strictly written for {{ selected_dbms }}.
+
+Target DBMS: {{ selected_dbms }}
+
+DDL Schema:
+"""
+{{ schema_sql }}
+"""
+
+Requirements:
+"""
+{{ requirements_doc }}
+"""
+
+CRITICAL SEED DATA REQUIREMENTS:
+1. **Execution Safety**: Must execute without errors immediately after `schema.sql`.
+2. **Foreign Key Integrity**: Insert rows in strict dependency order (parents before children). Use explicit column lists in all `INSERT INTO` statements.
+3. **Complete Table Coverage**: Populate EVERY table defined in the schema.
+4. **Realistic Domain Values**:
+   - Strictly NO placeholder text like 'test1', 'userA', 'food item', 'lorem ipsum'.
+   - Use authentic names, realistic street addresses, realistic food descriptions, valid formatted phone numbers, realistic ISO timestamps, and realistic monetary amounts.
+5. **Volume**: Generate sufficient rows per table to exercise querying and reporting (at least 5-10 records per entity, with multiple orders exhibiting different statuses).
+6. **Edge Case Coverage**:
+   - Orders with status 'PENDING' (courier_id is NULL).
+   - Orders with status 'DELIVERED' (delivered_at is set, courier assigned).
+   - Orders with and without courier tips.
+   - Customers with multiple addresses where exactly one has is_default = TRUE.
+   - Inactive/unavailable food items and soft-deleted accounts.
+   - Completed reviews for delivered orders.
+7. **Output Format**: Output pure, valid, executable SQL.
+   - Do NOT wrap your output in ```sql or ``` code fences.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\prompts\stage6_sql_repair.scriban ====================
+
+You are a Principal Database Administrator fixing SQL execution failures in {{ selected_dbms }}.
+
+Target DBMS: {{ selected_dbms }}
+Failed File: {{ failed_script_name }}
+
+Database Error Encountered:
+"""
+{{ error_message }}
+"""
+
+Current schema.sql:
+"""
+{{ schema_sql }}
+"""
+
+Current seed.sql:
+"""
+{{ seed_sql }}
+"""
+
+Task:
+1. Analyze the exact database engine error message (syntax error, constraint violation, foreign key ordering, invalid data type, or duplicate key).
+2. Fix the error. If the error is in schema.sql, adjust the DDL and make sure seed.sql remains compatible. If the error is in seed.sql (e.g. FK reference order, missing column, check violation), fix seed.sql.
+3. Output BOTH the complete repaired schema.sql and seed.sql using exact delimiter tags below.
+
+Output Format:
+You MUST output pure SQL separated by the exact delimiter tags:
+
+===REPAIRED_SCHEMA===
+<put entire corrected schema.sql here>
+===REPAIRED_SEED===
+<put entire corrected seed.sql here>
+
+Do not include any other markdown explanations or ``` code fences.
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\DbaAgent.Cli.csproj ====================
+
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\DbaAgent.Core\DbaAgent.Core.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.14" />
+      <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.14" />
+      <PackageReference Include="Spectre.Console" Version="0.57.3-alpha.0.29" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <None Update="appsettings.json">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+    </ItemGroup>
+
+</Project>
+
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Cli\Program.cs ====================
+
+using DbaAgent.Core.Models;
+using DbaAgent.Core.Services;
+using DbaAgent.Core.Stages;
+using Microsoft.Extensions.Configuration;
+using Spectre.Console;
+
+await HealMarkdownFilesAsync("output");
+
+AnsiConsole.Write(new FigletText("DBA Agent").Color(Color.Cyan1));
+
+// Prompt for Scenario / Project Workspace
+var scenarioName = AnsiConsole.Prompt(
+    new TextPrompt<string>("Enter [green]scenario / workspace name[/] (e.g., 'pawcare', 'food_delivery'):")
+        .DefaultValue("pawcare"));
+
+var stateManager = new StateManager("output", scenarioName);
+AnsiConsole.MarkupLine($"[grey]Active Workspace:[/] [yellow]{stateManager.OutputDirectory}[/]");
+
+await HealMarkdownFilesAsync(stateManager.OutputDirectory);
+
+var configuration = new ConfigurationBuilder()
+    .SetBasePath(AppContext.BaseDirectory)
+    .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
+    .AddEnvironmentVariables()
+    .Build();
+
+var config = configuration.GetSection("LlmConfig").Get<LlmConfig>();
+
+if (config is null || string.IsNullOrWhiteSpace(config.ApiKey))
+{
+    AnsiConsole.MarkupLine("[red]Error: API Key is missing in appsettings.json[/]");
+    return;
+}
+
+var dbValidationConfig = configuration.GetSection("DbValidationConfig").Get<DbValidationConfig>()
+                         ?? new DbValidationConfig();
+
+var logger = new LlmCallLogger();
+var llmService = new LlmService(config, logger);
+var promptService = new PromptService("prompts");
+
+var state = await stateManager.LoadOrCreateAsync();
+
+AnsiConsole.MarkupLine(
+    $"[grey]Session ID:[/] [yellow]{state.SessionId}[/] | [grey]Current Stage:[/] [yellow]{state.CurrentStage}[/]");
+
+if (stateManager.HasExistingSession() && !string.IsNullOrWhiteSpace(state.RawDescription))
+{
+    var resume = AnsiConsole.Confirm("An existing session was found. Do you want to resume it?");
+
+    if (!resume)
+    {
+        state = new SessionState();
+        await stateManager.SaveAsync(state);
+        AnsiConsole.MarkupLine("[yellow]Started a fresh session.[/]");
+    }
+}
+
+// Heal Mermaid diagrams already stored in a resumed session's state, so Stage 5
+// and later prompts don't receive the old broken diagrams as "current content".
+state.ConceptualModelDoc = TextSanitizer.SanitizeMermaid(state.ConceptualModelDoc);
+state.LogicalSchemaDoc = TextSanitizer.SanitizeMermaid(state.LogicalSchemaDoc);
+await stateManager.SaveAsync(state);
+
+// -------------------------------------------------------------
+// Stage 1: System Intake
+// -------------------------------------------------------------
+if (state.CurrentStage == WorkflowStage.Intake)
+{
+    AnsiConsole.Write(new Rule("[bold yellow]Stage 1: System Intake[/]").LeftJustified());
+
+    var userInput = ReadMultiLineInput("[green]Describe the system you need a database for:[/]");
+
+    var intakeStage = new Stage1Intake(llmService, promptService, stateManager);
+
+    var summary = string.Empty;
+
+    await AnsiConsole.Status()
+        .Spinner(Spinner.Known.Dots)
+        .StartAsync("Analyzing requirements and extracting domain entities...",
+            async _ => { summary = await intakeStage.ExecuteAsync(state, userInput); });
+
+    AnsiConsole.WriteLine();
+
+    AnsiConsole.Write(new Panel(new Markup(summary.Replace("[", "[[").Replace("]", "]]")))
+    {
+        Header = new PanelHeader("[bold cyan]Intake Domain Summary[/]"),
+        Border = BoxBorder.Rounded
+    });
+
+    AnsiConsole.MarkupLine("\n[green]Stage 1 complete! State saved to output/state.json[/]");
+}
+
+// -------------------------------------------------------------
+// Stage 2: Requirements Interview
+// -------------------------------------------------------------
+if (state.CurrentStage == WorkflowStage.Interview)
+{
+    AnsiConsole.Write(new Rule("[bold yellow]Stage 2: Requirements Interview[/]").LeftJustified());
+
+    AnsiConsole.MarkupLine(
+        "[grey]The agent will ask technical questions to clarify database constraints, volumes, and business rules.[/]\n");
+
+    var interviewStage = new Stage2Interview(llmService, promptService, stateManager);
+    var roundNumber = state.InterviewHistory.Count + 1;
+    var interviewComplete = false;
+
+    while (!interviewComplete)
+    {
+        AnsiConsole.MarkupLine($"\n[bold cyan]── Interview Round {roundNumber} ──[/]");
+
+        var questions = string.Empty;
+
+        await AnsiConsole.Status()
+            .Spinner(Spinner.Known.Dots)
+            .StartAsync("Formulating questions based on domain model and prior answers...",
+                async _ => { questions = await interviewStage.GenerateQuestionsAsync(state); });
+
+        AnsiConsole.Write(new Panel(new Markup(questions.Replace("[", "[[").Replace("]", "]]")))
+        {
+            Header = new PanelHeader($"[bold green]Questions (Round {roundNumber})[/]"),
+            Border = BoxBorder.Rounded
+        });
+
+        var clientAnswer = ReadMultiLineInput("[green]Your Answers:[/]");
+
+        state.InterviewHistory.Add(new InterviewExchange(questions, clientAnswer));
+        await stateManager.SaveAsync(state);
+
+        InterviewEvaluationResult evalResult = null!;
+
+        await AnsiConsole.Status()
+            .Spinner(Spinner.Known.Dots)
+            .StartAsync("Evaluating requirements sufficiency...",
+                async _ => { evalResult = await interviewStage.EvaluateSufficiencyAsync(state, roundNumber); });
+
+        AnsiConsole.MarkupLine($"[grey]Evaluation:[/] [yellow]{evalResult.Reasoning}[/]");
+
+        if (evalResult.IsComplete)
+        {
+            interviewComplete = true;
+
+            AnsiConsole.MarkupLine(
+                "[bold green]Agent has determined that sufficient information has been gathered.[/]");
+        }
+        else
+        {
+            roundNumber++;
+        }
+    }
+
+    // Synthesize final requirements.md
+    var requirementsMd = string.Empty;
+
+    await AnsiConsole.Status()
+        .Spinner(Spinner.Known.Dots)
+        .StartAsync("Synthesizing formal requirements specification (requirements.md)...",
+            async _ => { requirementsMd = await interviewStage.FinalizeRequirementsAsync(state); });
+
+    AnsiConsole.MarkupLine("\n[bold green]Stage 2 Complete![/] Generated [cyan]output/requirements.md[/]");
+}
+
+// -------------------------------------------------------------
+// Stage 3: DBMS Selection
+// -------------------------------------------------------------
+if (state.CurrentStage == WorkflowStage.DbmsSelection)
+{
+    AnsiConsole.Write(new Rule("[bold yellow]Stage 3: DBMS Selection[/]").LeftJustified());
+
+    AnsiConsole.MarkupLine(
+        "[grey]The agent is evaluating candidate relational DBMS engines (PostgreSQL, MySQL, SQLite, SQL Server)...[/]\n");
+
+    var dbmsStage = new Stage3DbmsSelection(llmService, promptService, stateManager);
+    var dbmsDoc = string.Empty;
+
+    await AnsiConsole.Status()
+        .Spinner(Spinner.Known.Dots)
+        .StartAsync("Benchmarking requirements against RDBMS engines...",
+            async _ => { dbmsDoc = await dbmsStage.ExecuteAsync(state); });
+
+    AnsiConsole.MarkupLine($"[bold green]Selected DBMS:[/] [bold cyan]{state.SelectedDbms}[/]");
+
+    AnsiConsole.Write(new Panel(new Markup(dbmsDoc.Replace("[", "[[").Replace("]", "]]")))
+    {
+        Header = new PanelHeader($"[bold cyan]DBMS Decision: {state.SelectedDbms}[/]"),
+        Border = BoxBorder.Rounded
+    });
+
+    AnsiConsole.MarkupLine("\n[bold green]Stage 3 Complete![/] Written to [cyan]output/dbms-choice.md[/]");
+}
+
+// -------------------------------------------------------------
+// Stage 4: Design Documentation
+// -------------------------------------------------------------
+if (state.CurrentStage == WorkflowStage.DesignDocs)
+{
+    AnsiConsole.Write(new Rule("[bold yellow]Stage 4: Design Documentation[/]").LeftJustified());
+    AnsiConsole.MarkupLine("[grey]The agent is generating complete design documentation and diagrams...[/]\n");
+
+    var designStage = new Stage4DesignDocumentation(llmService, promptService, stateManager);
+
+    await AnsiConsole.Status()
+        .Spinner(Spinner.Known.Dots)
+        .StartAsync("Initializing documentation pipeline...",
+            async ctx => { await designStage.ExecuteAsync(state, statusText => { ctx.Status(statusText); }); });
+
+    AnsiConsole.MarkupLine("[bold green]Stage 4 Complete![/] Generated 4 design artifacts in [cyan]output/[/]:");
+    AnsiConsole.MarkupLine("  [green]✓[/] [cyan]output/conceptual-model.md[/] (with Mermaid ER diagram)");
+    AnsiConsole.MarkupLine("  [green]✓[/] [cyan]output/logical-schema.md[/] (tables, columns, types, indexes)");
+    AnsiConsole.MarkupLine("  [green]✓[/] [cyan]output/normalization.md[/] (FDs and normal-form proofs)");
+    AnsiConsole.MarkupLine("  [green]✓[/] [cyan]output/assumptions.md[/] (boundary rules and ambiguities)");
+}
+
+// -------------------------------------------------------------
+// Stage 5: Revision Loop
+// -------------------------------------------------------------
+if (state.CurrentStage == WorkflowStage.RevisionLoop)
+{
+    AnsiConsole.Write(new Rule("[bold yellow]Stage 5: Revision Loop[/]").LeftJustified());
+
+    AnsiConsole.MarkupLine(
+        "[grey]You can request changes in natural language (e.g. 'add courier tip support', 'make addresses M:N').[/]");
+
+    AnsiConsole.MarkupLine(
+        "[grey]The agent will propagate changes to all affected files and record them in changelog.md.[/]");
+
+    AnsiConsole.MarkupLine(
+        "[grey]Type [bold white]approve[/] when you are satisfied with the design to proceed to SQL generation.[/]\n");
+
+    var revisionStage = new Stage5RevisionLoop(llmService, promptService, stateManager);
+
+    while (!state.IsApproved)
+    {
+        var action = AnsiConsole.Prompt(
+            new SelectionPrompt<string>()
+                .Title("What would you like to do?")
+                .AddChoices([
+                    "Request a design modification",
+                    "Approve design and proceed to SQL Generation"
+                ])
+        );
+
+        if (action.StartsWith("Approve", StringComparison.OrdinalIgnoreCase))
+        {
+            await revisionStage.FinalizeApprovalAsync(state);
+
+            AnsiConsole.MarkupLine(
+                "[bold green]Design explicitly approved![/] Advancing to Stage 6 (SQL Generation)...");
+
+            break;
+        }
+
+        var modificationRequest = ReadMultiLineInput("[green]Describe the requested design modification:[/]");
+
+        if (string.IsNullOrWhiteSpace(modificationRequest) ||
+            modificationRequest.Trim().Equals("approve", StringComparison.OrdinalIgnoreCase))
+        {
+            await revisionStage.FinalizeApprovalAsync(state);
+
+            AnsiConsole.MarkupLine(
+                "[bold green]Design explicitly approved![/] Advancing to Stage 6 (SQL Generation)...");
+
+            break;
+        }
+
+        RevisionExecutionResult result = null!;
+
+        await AnsiConsole.Status()
+            .Spinner(Spinner.Known.Dots)
+            .StartAsync("Propagating revision across affected artifacts...",
+                async ctx =>
+                {
+                    result = await revisionStage.ApplyChangeAsync(state,
+                        modificationRequest,
+                        statusMsg => { ctx.Status(statusMsg); });
+                });
+
+        AnsiConsole.MarkupLine($"\n[bold green]Revision Applied:[/] {result.Summary}");
+        AnsiConsole.MarkupLine($"[grey]Rationale:[/] {result.Rationale}");
+
+        AnsiConsole.MarkupLine("[bold cyan]Propagated to files:[/] " +
+                               string.Join(", ", result.UpdatedFiles.Select(f => $"[yellow]{f}[/]")));
+
+        AnsiConsole.MarkupLine("[grey]Entry appended to [cyan]output/changelog.md[/][/]\n");
+    }
+}
+
+// -------------------------------------------------------------
+// Stage 6: SQL Generation
+// -------------------------------------------------------------
+if (state.CurrentStage == WorkflowStage.SqlGeneration)
+{
+    AnsiConsole.Write(new Rule("[bold yellow]Stage 6: SQL Generation[/]").LeftJustified());
+    AnsiConsole.MarkupLine($"[grey]Generating executable SQL artifacts for [bold cyan]{state.SelectedDbms}[/]...[/]\n");
+
+    var sqlStage = new Stage6SqlGeneration(llmService, promptService, stateManager);
+
+    await AnsiConsole.Status()
+        .Spinner(Spinner.Known.Dots)
+        .StartAsync("Generating SQL scripts...",
+            async ctx => { await sqlStage.ExecuteAsync(state, statusText => { ctx.Status(statusText); }); });
+
+    AnsiConsole.MarkupLine("\n[bold green]Stage 6 Complete![/] Generated SQL artifacts in [cyan]output/[/]:");
+    AnsiConsole.MarkupLine("  [green]✓[/] [cyan]output/schema.sql[/] (DDL tables, constraints, partial indexes)");
+    AnsiConsole.MarkupLine("  [green]✓[/] [cyan]output/seed.sql[/] (Realistic test dataset with foreign key ordering)");
+}
+
+// -------------------------------------------------------------
+// Bonus (+15%): Real DBMS Validation Loop
+// -------------------------------------------------------------
+if (state.CurrentStage == WorkflowStage.Completed)
+{
+    AnsiConsole.WriteLine();
+    AnsiConsole.Write(new Rule("[bold yellow]Bonus (+15%): Real DBMS Validation Loop[/]").LeftJustified());
+
+    var runBonus = AnsiConsole.Confirm(
+        "Would you like to run automated live validation against the real DBMS instance?",
+        defaultValue: true);
+
+    if (runBonus)
+    {
+        var validationEngine = new ValidationEngine(
+            llmService,
+            promptService,
+            stateManager,
+            logger,
+            dbValidationConfig);
+
+        try
+        {
+            var isFullyValidated = false;
+
+            await AnsiConsole.Status()
+                .Spinner(Spinner.Known.Dots)
+                .StartAsync("Executing schema and seed scripts in real DBMS...",
+                    async ctx =>
+                    {
+                        isFullyValidated =
+                            await validationEngine.RunValidationLoopAsync(state, msg => { ctx.Status(msg); });
+                    });
+
+            if (isFullyValidated)
+            {
+                AnsiConsole.MarkupLine(
+                    "[bold green]SUCCESS:[/] Both schema.sql and seed.sql executed cleanly with 0 errors in the live database!");
+            }
+            else
+            {
+                AnsiConsole.MarkupLine(
+                    $"[bold red]Validation failed after {dbValidationConfig.MaxRepairAttempts} repair attempts.[/] Check logs/llm_calls.jsonl for database error traces.");
+            }
+        }
+        catch (Exception ex)
+        {
+            AnsiConsole.MarkupLine($"[bold red]Database Connection Note:[/] {ex.Message}");
+
+            AnsiConsole.MarkupLine(
+                "[grey]To run PostgreSQL in Docker: [white]docker run --name pg-test -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=dba_agent_test -p 5432:5432 -d postgres:16-alpine[/][/]");
+        }
+    }
+}
+
+// -------------------------------------------------------------
+// Pipeline Complete Summary
+// -------------------------------------------------------------
+if (state.CurrentStage == WorkflowStage.Completed)
+{
+    AnsiConsole.WriteLine();
+    AnsiConsole.Write(new Rule("[bold green]Pipeline Execution Completed[/]").LeftJustified());
+
+    var summaryTable = new Table().Border(TableBorder.Rounded);
+    summaryTable.AddColumn("[bold]Artifact[/]");
+    summaryTable.AddColumn("[bold]Description[/]");
+    summaryTable.AddColumn("[bold]Status[/]");
+
+    summaryTable.AddRow("requirements.md", "Synthesized requirements specification", "[green]Ready[/]");
+    summaryTable.AddRow("dbms-choice.md", $"Comparison matrix & {state.SelectedDbms} justification", "[green]Ready[/]");
+    summaryTable.AddRow("conceptual-model.md", "Conceptual entities & Mermaid ER diagram", "[green]Ready[/]");
+    summaryTable.AddRow("logical-schema.md", "Tables, types, constraints, relational diagram", "[green]Ready[/]");
+    summaryTable.AddRow("normalization.md", "Functional dependencies & 1NF-BCNF proofs", "[green]Ready[/]");
+    summaryTable.AddRow("assumptions.md", "System boundaries & architectural assumptions", "[green]Ready[/]");
+    summaryTable.AddRow("changelog.md", "Historical log of all propagated design revisions", "[green]Ready[/]");
+    summaryTable.AddRow("schema.sql", $"Executable DDL script for {state.SelectedDbms}", "[green]Ready[/]");
+    summaryTable.AddRow("seed.sql", "Executable realistic sample data insertion script", "[green]Ready[/]");
+
+    AnsiConsole.Write(summaryTable);
+    AnsiConsole.MarkupLine("\n[bold green]All deliverables generated successfully in output/ directory![/]");
+}
+
+// -------------------------------------------------------------
+// Local helpers
+// -------------------------------------------------------------
+static async Task HealMarkdownFilesAsync(string directory)
+{
+    if (!Directory.Exists(directory))
+    {
+        return;
+    }
+
+    foreach (var file in Directory.GetFiles(directory, "*.md"))
+    {
+        var text = await File.ReadAllTextAsync(file);
+        var healed = TextSanitizer.SanitizeMermaid(TextSanitizer.StripOuterCodeFence(text));
+
+        if (!string.Equals(healed, text, StringComparison.Ordinal))
+        {
+            await File.WriteAllTextAsync(file, healed);
+        }
+    }
+}
+
+static string ReadMultiLineInput(string headerMarkup)
+{
+    AnsiConsole.MarkupLine(headerMarkup);
+
+    AnsiConsole.MarkupLine(
+        "[italic grey](Paste or type your text. When finished, type [bold white]END[/] on a new line and press Enter)[/]\n");
+
+    var lines = new List<string>();
+
+    while (true)
+    {
+        var line = Console.ReadLine();
+
+        if (line is null || line.Trim().Equals("END", StringComparison.OrdinalIgnoreCase))
+        {
+            break;
+        }
+
+        lines.Add(line);
+    }
+
+    return string.Join(Environment.NewLine, lines).Trim();
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Models\DbValidationConfig.cs ====================
+
+namespace DbaAgent.Core.Models;
+
+public sealed record DbValidationConfig
+{
+    public string PostgresConnectionString { get; init; } =
+        "Host=localhost;Port=5432;Database=dba_agent_test;Username=postgres;Password=postgres;";
+
+    public int MaxRepairAttempts { get; init; } = 3;
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Models\LlmCallLog.cs ====================
+
+namespace DbaAgent.Core.Models;
+
+public sealed record LlmCallLog(
+    DateTime Timestamp,
+    string Stage,
+    int Attempt,
+    string SystemPrompt,
+    string UserPrompt,
+    string Response,
+    long DurationMs,
+    bool Success,
+    string? ErrorMessage
+);
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Models\LlmConfig.cs ====================
+
+namespace DbaAgent.Core.Models;
+
+public sealed record LlmConfig
+{
+    public string Provider { get; init; } = "GapGPT";
+    public string BaseUrl { get; init; } = "https://api.gapgpt.app/v1";
+    public string ApiKey { get; init; } = string.Empty;
+    public string ModelName { get; init; } = "gpt-4o-mini";
+    public float Temperature { get; init; } = 0.2f;
+    public int MaxAttempts { get; init; } = 3;
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Models\SessionState.cs ====================
+
+namespace DbaAgent.Core.Models;
+
+public sealed class SessionState
+{
+    public string SessionId { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime LastUpdatedAt { get; set; } = DateTime.UtcNow;
+    public WorkflowStage CurrentStage { get; set; } = WorkflowStage.Intake;
+
+    // Stage 1
+    public string RawDescription { get; set; } = string.Empty;
+    public string IntakeSummary { get; set; } = string.Empty;
+
+    // Stage 2
+    public List<InterviewExchange> InterviewHistory { get; set; } = [];
+    public string RequirementsDoc { get; set; } = string.Empty;
+
+    // Stage 3
+    public string SelectedDbms { get; set; } = string.Empty;
+    public string DbmsChoiceDoc { get; set; } = string.Empty;
+
+    // Stage 4
+    public string ConceptualModelDoc { get; set; } = string.Empty;
+    public string LogicalSchemaDoc { get; set; } = string.Empty;
+    public string NormalizationDoc { get; set; } = string.Empty;
+    public string AssumptionsDoc { get; set; } = string.Empty;
+
+    // Stage 5
+    public string ChangelogDoc { get; set; } = string.Empty;
+    public bool IsApproved { get; set; }
+
+    // Stage 6
+    public string SchemaSql { get; set; } = string.Empty;
+    public string SeedSql { get; set; } = string.Empty;
+}
+
+public sealed record InterviewExchange(string Question, string Answer);
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Models\WorkflowStage.cs ====================
+
+namespace DbaAgent.Core.Models;
+
+public enum WorkflowStage
+{
+    Intake = 1,
+    Interview = 2,
+    DbmsSelection = 3,
+    DesignDocs = 4,
+    RevisionLoop = 5,
+    SqlGeneration = 6,
+    Completed = 7
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\IDbValidator.cs ====================
+
+namespace DbaAgent.Core.Services;
+
+public interface IDbValidator
+{
+    string DbmsName { get; }
+
+    Task<DbValidationResult> ValidateAsync(string schemaSql, string seedSql);
+}
+
+public sealed record DbValidationResult(
+    bool Success,
+    string? FailedScriptName,
+    string? ErrorMessage,
+    string? ErrorDetail
+);
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\ILlmService.cs ====================
+
+namespace DbaAgent.Core.Services;
+
+public interface ILlmService
+{
+    Task<string> GenerateAsync(string stageName, string systemPrompt, string userPrompt);
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\IPromptService.cs ====================
+
+namespace DbaAgent.Core.Services;
+
+public interface IPromptService
+{
+    Task<string> RenderAsync(string templateName, object model);
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\LlmCallLogger.cs ====================
+
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using DbaAgent.Core.Models;
+
+namespace DbaAgent.Core.Services;
+
+public sealed class LlmCallLogger
+{
+    readonly private string _logFilePath;
+    readonly private static JsonSerializerOptions SerializerOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        WriteIndented = false
+    };
+
+    public LlmCallLogger(string logDirectory = "logs")
+    {
+        if (!Directory.Exists(logDirectory))
+        {
+            Directory.CreateDirectory(logDirectory);
+        }
+
+        _logFilePath = Path.Combine(logDirectory, "llm_calls.jsonl");
+    }
+
+    public async Task LogAsync(LlmCallLog logEntry)
+    {
+        var line = JsonSerializer.Serialize(logEntry, SerializerOptions);
+        await File.AppendAllTextAsync(_logFilePath, line + Environment.NewLine);
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\LlmService.cs ====================
+
+using System.ClientModel;
+using System.Diagnostics;
+using DbaAgent.Core.Models;
+using OpenAI;
+using OpenAI.Chat;
+
+namespace DbaAgent.Core.Services;
+
+public sealed class LlmService : ILlmService
+{
+    readonly private ChatClient _chatClient;
+    readonly private LlmConfig _config;
+    readonly private LlmCallLogger _logger;
+
+    public LlmService(LlmConfig config, LlmCallLogger logger)
+    {
+        _config = config;
+        _logger = logger;
+
+        var clientOptions = new OpenAIClientOptions
+        {
+            Endpoint = new Uri(config.BaseUrl)
+        };
+
+        var client = new OpenAIClient(new ApiKeyCredential(config.ApiKey), clientOptions);
+        _chatClient = client.GetChatClient(config.ModelName);
+    }
+
+    public async Task<string> GenerateAsync(string stageName, string systemPrompt, string userPrompt)
+    {
+        var attempts = _config.MaxAttempts;
+
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            var stopwatch = Stopwatch.StartNew();
+
+            try
+            {
+                var options = new ChatCompletionOptions
+                {
+                    Temperature = _config.Temperature
+                };
+
+                var messages = new ChatMessage[]
+                {
+                    new SystemChatMessage(systemPrompt),
+                    new UserChatMessage(userPrompt)
+                };
+
+                var completion = await _chatClient.CompleteChatAsync(messages, options);
+                stopwatch.Stop();
+
+                var responseText = completion.Value.Content[0].Text;
+
+                await _logger.LogAsync(new LlmCallLog(
+                    Timestamp: DateTime.UtcNow,
+                    Stage: stageName,
+                    Attempt: attempt,
+                    SystemPrompt: systemPrompt,
+                    UserPrompt: userPrompt,
+                    Response: responseText,
+                    DurationMs: stopwatch.ElapsedMilliseconds,
+                    Success: true,
+                    ErrorMessage: null
+                ));
+
+                return responseText;
+            }
+            catch (Exception ex)
+            {
+                stopwatch.Stop();
+
+                await _logger.LogAsync(new LlmCallLog(
+                    Timestamp: DateTime.UtcNow,
+                    Stage: stageName,
+                    Attempt: attempt,
+                    SystemPrompt: systemPrompt,
+                    UserPrompt: userPrompt,
+                    Response: string.Empty,
+                    DurationMs: stopwatch.ElapsedMilliseconds,
+                    Success: false,
+                    ErrorMessage: ex.Message
+                ));
+
+                if (attempt == attempts)
+                {
+                    throw new InvalidOperationException(
+                        $"LLM call failed at stage '{stageName}' after {attempts} attempts. Error: {ex.Message}",
+                        ex);
+                }
+
+                await Task.Delay(1000 * attempt);
+            }
+        }
+
+        throw new InvalidOperationException($"Exhausted retry attempts for stage '{stageName}'.");
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\PostgresValidator.cs ====================
+
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text.RegularExpressions;
+using Npgsql;
+
+namespace DbaAgent.Core.Services;
+
+public sealed class PostgresValidator(string connectionString, string scenarioName = "default") : IDbValidator
+{
+    readonly private string _baseConnectionString = connectionString;
+    readonly private string _scenarioName = scenarioName;
+
+    private const int ContainerStartupTimeoutMs = 15000;
+    private const string DefaultContainerName = "pg-test";
+
+    public string DbmsName => "PostgreSQL";
+
+    public async Task<DbValidationResult> ValidateAsync(string schemaSql, string seedSql)
+    {
+        try
+        {
+            // 1. Ensure Docker container is running and port is listening
+            await EnsureDockerContainerRunningAsync();
+
+            // 2. Provision isolated database for this scenario and get updated connection string
+            var scenarioConnectionString = await EnsureScenarioDatabaseExistsAsync();
+
+            // 3. Connect to the isolated scenario database
+            await using var connection = new NpgsqlConnection(scenarioConnectionString);
+            await connection.OpenAsync();
+
+            // 4. Execute schema.sql
+            try
+            {
+                await using var schemaCmd = new NpgsqlCommand(schemaSql, connection);
+                await schemaCmd.ExecuteNonQueryAsync();
+            }
+            catch (PostgresException pex)
+            {
+                return new DbValidationResult(
+                    Success: false,
+                    FailedScriptName: "schema.sql",
+                    ErrorMessage: $"PostgreSQL error in schema.sql: {pex.MessageText} (Code: {pex.SqlState})",
+                    ErrorDetail: $"Line: {pex.Line}, Position: {pex.Position}, Where: {pex.Where}"
+                );
+            }
+            catch (Exception ex)
+            {
+                return new DbValidationResult(
+                    Success: false,
+                    FailedScriptName: "schema.sql",
+                    ErrorMessage: ex.Message,
+                    ErrorDetail: ex.StackTrace
+                );
+            }
+
+            // 5. Execute seed.sql
+            try
+            {
+                await using var seedCmd = new NpgsqlCommand(seedSql, connection);
+                await seedCmd.ExecuteNonQueryAsync();
+            }
+            catch (PostgresException pex)
+            {
+                return new DbValidationResult(
+                    Success: false,
+                    FailedScriptName: "seed.sql",
+                    ErrorMessage: $"PostgreSQL error in seed.sql: {pex.MessageText} (Code: {pex.SqlState})",
+                    ErrorDetail: $"Detail: {pex.Detail}, Table: {pex.TableName}, Constraint: {pex.ConstraintName}"
+                );
+            }
+            catch (Exception ex)
+            {
+                return new DbValidationResult(
+                    Success: false,
+                    FailedScriptName: "seed.sql",
+                    ErrorMessage: ex.Message,
+                    ErrorDetail: ex.StackTrace
+                );
+            }
+
+            return new DbValidationResult(
+                Success: true,
+                FailedScriptName: null,
+                ErrorMessage: null,
+                ErrorDetail: null
+            );
+        }
+        catch (NpgsqlException ex)
+        {
+            return new DbValidationResult(
+                Success: false,
+                FailedScriptName: "connection",
+                ErrorMessage: $"Cannot connect to PostgreSQL at '{_baseConnectionString}': {ex.Message}",
+                ErrorDetail: "Ensure Docker is running and PostgreSQL port is accessible."
+            );
+        }
+        catch (Exception ex)
+        {
+            return new DbValidationResult(
+                Success: false,
+                FailedScriptName: "provisioning",
+                ErrorMessage: $"Environment provisioning failed: {ex.Message}",
+                ErrorDetail: ex.StackTrace
+            );
+        }
+    }
+
+    private async Task EnsureDockerContainerRunningAsync()
+    {
+        var builder = new NpgsqlConnectionStringBuilder(_baseConnectionString);
+        var host = string.IsNullOrWhiteSpace(builder.Host) ? "localhost" : builder.Host;
+        var port = builder.Port > 0 ? builder.Port : 5432;
+
+        if (IsPortOpen(host, port))
+            return;
+
+        // Try starting an existing stopped container first
+        var startProcess = Process.Start(new ProcessStartInfo
+        {
+            FileName = "docker",
+            Arguments = $"start {DefaultContainerName}",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+
+        if (startProcess is not null)
+        {
+            await startProcess.WaitForExitAsync();
+        }
+
+        // If starting failed (container does not exist), create and run a fresh container
+        if (!IsPortOpen(host, port))
+        {
+            var runProcess = Process.Start(new ProcessStartInfo
+            {
+                FileName = "docker",
+                Arguments =
+                    $"run --name {DefaultContainerName} -e POSTGRES_PASSWORD=postgres -p {port}:5432 -d postgres:16-alpine",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+
+            if (runProcess is not null)
+            {
+                await runProcess.WaitForExitAsync();
+            }
+        }
+
+        // Poll until PostgreSQL accepts TCP connections
+        var stopwatch = Stopwatch.StartNew();
+
+        while (stopwatch.ElapsedMilliseconds < ContainerStartupTimeoutMs)
+        {
+            if (IsPortOpen(host, port))
+            {
+                await Task.Delay(1000); // Allow internal daemon to initialize
+                return;
+            }
+
+            await Task.Delay(500);
+        }
+
+        throw new InvalidOperationException(
+            $"PostgreSQL container failed to bind port {port} within {ContainerStartupTimeoutMs / 1000} seconds.");
+    }
+
+    private async Task<string> EnsureScenarioDatabaseExistsAsync()
+    {
+        var cleanScenario = Regex.Replace(_scenarioName.Trim().ToLowerInvariant(), @"[^a-z0-9_]", "_");
+        var targetDbName = $"dba_agent_{cleanScenario}";
+
+        // Connect to the default maintenance 'postgres' database
+        var adminBuilder = new NpgsqlConnectionStringBuilder(_baseConnectionString)
+        {
+            Database = "postgres"
+        };
+
+        await using (var adminConnection = new NpgsqlConnection(adminBuilder.ConnectionString))
+        {
+            await adminConnection.OpenAsync();
+
+            await using var checkCmd = new NpgsqlCommand(
+                "SELECT 1 FROM pg_database WHERE datname = @dbname;",
+                adminConnection);
+
+            checkCmd.Parameters.AddWithValue("dbname", targetDbName);
+
+            var dbExists = await checkCmd.ExecuteScalarAsync() is not null;
+
+            if (!dbExists)
+            {
+                // CREATE DATABASE cannot execute inside a transaction block
+                await using var createCmd = new NpgsqlCommand($"CREATE DATABASE \"{targetDbName}\";", adminConnection);
+                await createCmd.ExecuteNonQueryAsync();
+            }
+        }
+
+        // Return connection string reconfigured for the isolated database
+        var targetBuilder = new NpgsqlConnectionStringBuilder(_baseConnectionString)
+        {
+            Database = targetDbName
+        };
+
+        return targetBuilder.ConnectionString;
+    }
+
+    private static bool IsPortOpen(string host, int port)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            var result = client.BeginConnect(host, port, null, null);
+            var success = result.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(500));
+
+            if (!success)
+            {
+                return false;
+            }
+
+            client.EndConnect(result);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\PromptService.cs ====================
+
+using Scriban;
+
+namespace DbaAgent.Core.Services;
+
+public sealed class PromptService : IPromptService
+{
+    readonly private string _promptsDirectoryName;
+
+    public PromptService(string promptsDirectoryName = "prompts") =>
+        _promptsDirectoryName = promptsDirectoryName;
+
+    public async Task<string> RenderAsync(string templateName, object model)
+    {
+        var templatePath = ResolveTemplatePath(templateName);
+        var templateText = await File.ReadAllTextAsync(templatePath);
+        var template = Template.Parse(templateText);
+
+        if (template.HasErrors)
+        {
+            var errors = string.Join("; ", template.Messages.Select(m => m.Message));
+            throw new InvalidOperationException($"Template parsing error in '{templateName}': {errors}");
+        }
+
+        return await template.RenderAsync(model, member => member.Name);
+    }
+
+    private string ResolveTemplatePath(string templateName)
+    {
+        // 1. Check relative to current working directory
+        var candidate = Path.Combine(Directory.GetCurrentDirectory(), _promptsDirectoryName, templateName);
+
+        if (File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        // 2. Check relative to application binary directory (bin/Debug/net8.0/...)
+        candidate = Path.Combine(AppContext.BaseDirectory, _promptsDirectoryName, templateName);
+
+        if (File.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        // 3. Search upward through parent directories (locates project root or solution root)
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (directory is not null)
+        {
+            candidate = Path.Combine(directory.FullName, _promptsDirectoryName, templateName);
+
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            candidate = Path.Combine(directory.FullName, "src", "DbaAgent.Cli", _promptsDirectoryName, templateName);
+
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new FileNotFoundException(
+            $"Prompt template '{templateName}' was not found. Searched in '{AppContext.BaseDirectory}', current directory, and all parent folders under '{_promptsDirectoryName}'.");
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\StateManager.cs ====================
+
+using DbaAgent.Core.Models;
+
+namespace DbaAgent.Core.Services;
+
+public sealed class StateManager
+{
+    readonly private string _baseDir;
+    readonly private string _outputDir;
+    readonly private string _stateFilePath;
+
+    public string OutputDirectory => _outputDir;
+
+    public StateManager(string baseDir = "output", string scenarioName = "default")
+    {
+        _baseDir = baseDir;
+        _outputDir = Path.Combine(baseDir, scenarioName.Trim().ToLowerInvariant());
+        _stateFilePath = Path.Combine(_outputDir, "state.json");
+        Directory.CreateDirectory(_outputDir);
+    }
+
+    public bool HasExistingSession() => File.Exists(_stateFilePath);
+
+    public async Task<SessionState> LoadOrCreateAsync()
+    {
+        if (!File.Exists(_stateFilePath))
+        {
+            var newState = new SessionState();
+            await SaveAsync(newState);
+            return newState;
+        }
+
+        var json = await File.ReadAllTextAsync(_stateFilePath);
+        return System.Text.Json.JsonSerializer.Deserialize<SessionState>(json) ?? new SessionState();
+    }
+
+    public async Task SaveAsync(SessionState state)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(state,
+            new System.Text.Json.JsonSerializerOptions
+            {
+                WriteIndented = true
+            });
+
+        await File.WriteAllTextAsync(_stateFilePath, json);
+    }
+
+    public async Task<string> WriteArtifactAsync(string filename, string content)
+    {
+        var clean = TextSanitizer.SanitizeMermaid(TextSanitizer.StripOuterCodeFence(content));
+        await File.WriteAllTextAsync(Path.Combine(_outputDir, filename), clean);
+        return clean;
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Services\TextSanitizer.cs ====================
+
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace DbaAgent.Core.Services;
+
+public static partial class TextSanitizer
+{
+    [GeneratedRegex(@"^```(?:markdown|md|sql)?\s*[\r\n]+", RegexOptions.IgnoreCase)]
+    private static partial Regex LeadingFenceRegex();
+
+    [GeneratedRegex(@"[\r\n]+```\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex TrailingFenceRegex();
+
+    [GeneratedRegex(@"```mermaid[ \t]*\r?\n(.*?)```", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    private static partial Regex MermaidBlockRegex();
+
+    [GeneratedRegex(@"^[A-Za-z][\w-]*\s*\{$")]
+    private static partial Regex EntityOpenRegex();
+
+    [GeneratedRegex(@"^([A-Za-z][\w-]*)\s+([|}][|o]\s*(?:--|\.\.)\s*[|o][|{])\s+([A-Za-z][\w-]*)\s*(?::\s*(.*))?$")]
+    private static partial Regex RelationshipRegex();
+
+    /// <summary>
+    /// Strips outermost markdown/sql code fence wrappers while leaving inner code fences (e.g., ```mermaid) untouched.
+    /// </summary>
+    public static string StripOuterCodeFence(string rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = rawText.Trim();
+
+        // Check if the response is wrapped by an outermost fence
+        var leadingMatch = LeadingFenceRegex().Match(trimmed);
+        var trailingMatch = TrailingFenceRegex().Match(trimmed);
+
+        if (leadingMatch.Success && trailingMatch.Success)
+        {
+            // Remove the opening ```markdown/```md/```sql line
+            var withoutLeading = trimmed[leadingMatch.Length..];
+
+            // Remove the closing ``` line
+            var lastFenceIndex = withoutLeading.LastIndexOf("```", StringComparison.Ordinal);
+
+            if (lastFenceIndex != -1)
+            {
+                return withoutLeading[..lastFenceIndex].Trim();
+            }
+        }
+
+        return trimmed;
+    }
+
+    public static string SanitizeMermaid(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || !text.Contains("```mermaid", StringComparison.OrdinalIgnoreCase))
+            return text;
+
+        return MermaidBlockRegex().Replace(text,
+            m =>
+            {
+                var body = m.Groups[1].Value;
+
+                if (!body.TrimStart().StartsWith("erDiagram", StringComparison.OrdinalIgnoreCase))
+                    return m.Value; // not an ER diagram, leave untouched
+
+                return "```mermaid\n" + SanitizeErDiagram(body).TrimEnd() + "\n```";
+            });
+    }
+
+    private static string SanitizeErDiagram(string body)
+    {
+        var sb = new StringBuilder();
+        var inEntity = false;
+
+        foreach (var rawLine in body.Replace("\r\n", "\n").Split('\n'))
+        {
+            var trimmed = rawLine.Trim();
+
+            if (trimmed.Length == 0 || trimmed.StartsWith("%%") ||
+                trimmed.StartsWith("erDiagram", StringComparison.OrdinalIgnoreCase))
+            {
+                sb.Append(rawLine.TrimEnd()).Append('\n');
+                continue;
+            }
+
+            var rel = RelationshipRegex().Match(trimmed);
+
+            // Missing closing brace: a relationship line implicitly ends the entity block
+            if (inEntity && rel.Success)
+            {
+                sb.Append("    }\n");
+                inEntity = false;
+            }
+
+            if (inEntity)
+            {
+                if (trimmed == "}")
+                {
+                    inEntity = false;
+                    sb.Append("    }\n");
+                    continue;
+                }
+
+                var attr = NormalizeAttribute(trimmed);
+
+                if (attr is not null)
+                    sb.Append("        ").Append(attr).Append('\n');
+
+                continue;
+            }
+
+            if (rel.Success)
+            {
+                var left = rel.Groups[1].Value;
+                var card = Regex.Replace(rel.Groups[2].Value, @"\s+", "");
+                var right = rel.Groups[3].Value;
+                var label = rel.Groups[4].Value.Trim().Trim('"').Replace("\"", "'").Trim();
+                if (label.Length == 0) label = "has";
+
+                sb.Append($"    {left} {card} {right} : \"{label}\"\n");
+                continue;
+            }
+
+            if (EntityOpenRegex().IsMatch(trimmed))
+            {
+                inEntity = true;
+                sb.Append("    ").Append(trimmed).Append('\n');
+                continue;
+            }
+
+            sb.Append(rawLine.TrimEnd()).Append('\n');
+        }
+
+        if (inEntity) sb.Append("    }\n");
+        return sb.ToString();
+    }
+
+    private static string? NormalizeAttribute(string line)
+    {
+        // drop trailing "comment" strings
+        line = Regex.Replace(line, "\"[^\"]*\"\\s*$", "");
+
+        // multi-word types -> single token
+        line = Regex.Replace(line,
+            @"\bTIMESTAMP\s+WITH(?:OUT)?\s+TIME\s+ZONE\b",
+            "TIMESTAMPTZ",
+            RegexOptions.IgnoreCase);
+
+        line = Regex.Replace(line, @"\bDOUBLE\s+PRECISION\b", "DOUBLE", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line, @"\bCHARACTER\s+VARYING\b", "VARCHAR", RegexOptions.IgnoreCase);
+
+        // remove SQL noise
+        line = Regex.Replace(line, @"\([^)]*\)", ""); // (255) (10,2)
+
+        line = Regex.Replace(line,
+            @"\bGENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY\b",
+            "",
+            RegexOptions.IgnoreCase);
+
+        line = Regex.Replace(line, @"\b(?:DEFAULT|CHECK|REFERENCES)\b.*$", "", RegexOptions.IgnoreCase);
+
+        line = Regex.Replace(line,
+            @"\bNOT\s+NULL\b|\bNULL\b|\bAUTO_INCREMENT\b|\bSERIAL\b",
+            "",
+            RegexOptions.IgnoreCase);
+
+        var tokens = line.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length < 2) return null;
+
+        var type = Regex.Replace(tokens[0], @"[^A-Za-z0-9_]", "");
+        var name = Regex.Replace(tokens[1], @"[^A-Za-z0-9_]", "");
+        if (type.Length == 0 || name.Length == 0) return null;
+
+        var keys = new List<string>();
+
+        foreach (var t in tokens.Skip(2))
+        {
+            var k = t.ToUpperInvariant() switch
+            {
+                "PK" or "PRIMARY" => "PK",
+                "FK" or "FOREIGN" => "FK",
+                "UK" or "UNIQUE" => "UK",
+                _ => null
+            };
+
+            if (k is not null && !keys.Contains(k)) keys.Add(k);
+        }
+
+        return keys.Count > 0 ? $"{type} {name} {string.Join(", ", keys)}" : $"{type} {name}";
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Stages\Stage1Intake.cs ====================
+
+using DbaAgent.Core.Models;
+using DbaAgent.Core.Services;
+
+namespace DbaAgent.Core.Stages;
+
+public sealed class Stage1Intake(ILlmService llmService, IPromptService promptService, StateManager stateManager)
+{
+    public async Task<string> ExecuteAsync(SessionState state, string rawDescription)
+    {
+        state.RawDescription = rawDescription;
+
+        var systemPrompt = await promptService.RenderAsync("stage1_intake_system.scriban", new { });
+
+        var userPrompt = await promptService.RenderAsync("stage1_intake_user.scriban",
+            new
+            {
+                raw_description = rawDescription
+            });
+
+        var summary = await llmService.GenerateAsync(
+            stageName: "Stage1_Intake",
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt
+        );
+
+        state.IntakeSummary = summary.Trim();
+        state.CurrentStage = WorkflowStage.Interview;
+
+        await stateManager.SaveAsync(state);
+        return state.IntakeSummary;
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Stages\Stage2Interview.cs ====================
+
+using System.Text.Json;
+using DbaAgent.Core.Models;
+using DbaAgent.Core.Services;
+
+namespace DbaAgent.Core.Stages;
+
+public sealed class Stage2Interview
+{
+    readonly private ILlmService _llmService;
+    readonly private IPromptService _promptService;
+    readonly private StateManager _stateManager;
+
+    private const int MaxAllowedRounds = 4;
+    private const int MinRequiredRounds = 2;
+
+    public Stage2Interview(ILlmService llmService, IPromptService promptService, StateManager stateManager)
+    {
+        _llmService = llmService;
+        _promptService = promptService;
+        _stateManager = stateManager;
+    }
+
+    public async Task<string> GenerateQuestionsAsync(SessionState state)
+    {
+        var systemPrompt =
+            "You are a professional Database Administrator conducting a structured requirements interview.";
+
+        var userPrompt = await _promptService.RenderAsync("stage2_interview_questions.scriban",
+            new
+            {
+                raw_description = state.RawDescription,
+                intake_summary = state.IntakeSummary,
+                interview_history = state.InterviewHistory
+            });
+
+        return await _llmService.GenerateAsync("Stage2_GenerateQuestions", systemPrompt, userPrompt);
+    }
+
+    public async Task<InterviewEvaluationResult> EvaluateSufficiencyAsync(SessionState state, int completedRounds)
+    {
+        if (completedRounds < MinRequiredRounds)
+        {
+            return new InterviewEvaluationResult(
+                Status: "CONTINUE",
+                Reasoning: $"At least {MinRequiredRounds} interview rounds are required by project rules."
+            );
+        }
+
+        if (completedRounds >= MaxAllowedRounds)
+        {
+            return new InterviewEvaluationResult(
+                Status: "COMPLETE",
+                Reasoning: $"Reached maximum interview rounds threshold ({MaxAllowedRounds})."
+            );
+        }
+
+        var systemPrompt =
+            "You are a Database Architect evaluating requirement completeness. You respond strictly in valid JSON.";
+
+        var userPrompt = await _promptService.RenderAsync("stage2_interview_evaluate.scriban",
+            new
+            {
+                raw_description = state.RawDescription,
+                intake_summary = state.IntakeSummary,
+                interview_history = state.InterviewHistory,
+                completed_rounds = completedRounds
+            });
+
+        var rawResponse = await _llmService.GenerateAsync("Stage2_EvaluateSufficiency", systemPrompt, userPrompt);
+
+        try
+        {
+            var cleanedJson = ExtractJson(rawResponse);
+            using var doc = JsonDocument.Parse(cleanedJson);
+            var root = doc.RootElement;
+            var status = root.GetProperty("status").GetString() ?? "CONTINUE";
+            var reasoning = root.GetProperty("reasoning").GetString() ?? string.Empty;
+
+            return new InterviewEvaluationResult(status.ToUpperInvariant(), reasoning);
+        }
+        catch
+        {
+            // Fallback: If JSON parsing fails, continue if below 2 rounds, else complete
+            var fallbackStatus = completedRounds < MinRequiredRounds ? "CONTINUE" : "COMPLETE";
+            return new InterviewEvaluationResult(fallbackStatus, "Parsed via fallback evaluator heuristic.");
+        }
+    }
+
+    public async Task<string> FinalizeRequirementsAsync(SessionState state)
+    {
+        var systemPrompt =
+            "You are a Database Architect authoring formal database requirements documentation in Markdown.";
+
+        var userPrompt = await _promptService.RenderAsync("stage2_synthesize_requirements.scriban",
+            new
+            {
+                raw_description = state.RawDescription,
+                intake_summary = state.IntakeSummary,
+                interview_history = state.InterviewHistory
+            });
+
+        var requirementsMarkdown =
+            await _llmService.GenerateAsync("Stage2_SynthesizeRequirements", systemPrompt, userPrompt);
+
+        state.RequirementsDoc = requirementsMarkdown.Trim();
+        state.CurrentStage = WorkflowStage.DbmsSelection;
+
+        // Persist both the state JSON and the required requirements.md artifact
+        await _stateManager.WriteArtifactAsync("requirements.md", state.RequirementsDoc);
+        await _stateManager.SaveAsync(state);
+
+        return state.RequirementsDoc;
+    }
+
+    private static string ExtractJson(string text)
+    {
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        return start != -1 && end > start ? text.Substring(start, end - start + 1) : text;
+    }
+}
+
+public sealed record InterviewEvaluationResult(string Status, string Reasoning)
+{
+    public bool IsComplete => Status.Equals("COMPLETE", StringComparison.OrdinalIgnoreCase);
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Stages\Stage3DbmsSelection.cs ====================
+
+using System.Text.RegularExpressions;
+using DbaAgent.Core.Models;
+using DbaAgent.Core.Services;
+
+namespace DbaAgent.Core.Stages;
+
+public sealed partial class Stage3DbmsSelection(
+    ILlmService llmService,
+    IPromptService promptService,
+    StateManager stateManager)
+{
+    [GeneratedRegex(@"\[SELECTED_DBMS:\s*(?<name>PostgreSQL|MySQL|SQLite|SQL Server)\]", RegexOptions.IgnoreCase)]
+    private static partial Regex SelectedDbmsRegex();
+
+    public async Task<string> ExecuteAsync(SessionState state)
+    {
+        const string systemPrompt = "You are a Principal Database Administrator selecting a relational DBMS. Provide rigorous architectural justifications and a comparison table.";
+
+        var userPrompt = await promptService.RenderAsync("stage3_dbms_selection.scriban",
+            new
+            {
+                requirements_doc = state.RequirementsDoc
+            });
+
+        var rawEvaluation = await llmService.GenerateAsync(
+            stageName: "Stage3_DbmsSelection",
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt
+        );
+
+        // Extract machine-readable tag
+        var match = SelectedDbmsRegex().Match(rawEvaluation);
+        state.SelectedDbms = match.Success ? match.Groups["name"].Value : "PostgreSQL";
+
+        // Strip the machine-readable tag from the persisted Markdown artifact
+        state.DbmsChoiceDoc = SelectedDbmsRegex().Replace(rawEvaluation, string.Empty).Trim();
+        state.CurrentStage = WorkflowStage.DesignDocs;
+
+        // Persist artifacts
+        await stateManager.WriteArtifactAsync("dbms-choice.md", state.DbmsChoiceDoc);
+        await stateManager.SaveAsync(state);
+
+        return state.DbmsChoiceDoc;
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Stages\Stage4DesignDocumentation.cs ====================
+
+using DbaAgent.Core.Models;
+using DbaAgent.Core.Services;
+
+namespace DbaAgent.Core.Stages;
+
+public sealed class Stage4DesignDocumentation(
+    ILlmService llmService,
+    IPromptService promptService,
+    StateManager stateManager)
+{
+    public async Task ExecuteAsync(SessionState state, Action<string> progressCallback)
+    {
+        // 1. Conceptual Model
+        progressCallback("Authoring conceptual model and Mermaid ER diagram (conceptual-model.md)...");
+
+        const string conceptualSystem =
+            "You are a Principal Database Designer generating conceptual ER models and Mermaid diagrams.";
+
+        var conceptualPrompt = await promptService.RenderAsync("stage4_conceptual.scriban",
+            new
+            {
+                requirements_doc = state.RequirementsDoc,
+                selected_dbms = state.SelectedDbms
+            });
+
+        var rawConceptual =
+            (await llmService.GenerateAsync("Stage4_Conceptual", conceptualSystem, conceptualPrompt)).Trim();
+
+        // Sanitize BEFORE it enters state, so later prompts never see the broken diagram.
+        state.ConceptualModelDoc = await stateManager.WriteArtifactAsync("conceptual-model.md", rawConceptual);
+        await stateManager.SaveAsync(state);
+
+        // 2. Logical Schema (uses the sanitized conceptual model)
+        progressCallback("Translating to DBMS-specific logical schema (logical-schema.md)...");
+
+        const string logicalSystem =
+            "You are a Senior DBA designing relational schemas with specific constraints, indexes, and types.";
+
+        var logicalPrompt = await promptService.RenderAsync("stage4_logical.scriban",
+            new
+            {
+                requirements_doc = state.RequirementsDoc,
+                conceptual_doc = state.ConceptualModelDoc,
+                selected_dbms = state.SelectedDbms
+            });
+
+        var rawLogical =
+            (await llmService.GenerateAsync("Stage4_Logical", logicalSystem, logicalPrompt)).Trim();
+
+        state.LogicalSchemaDoc = await stateManager.WriteArtifactAsync("logical-schema.md", rawLogical);
+        await stateManager.SaveAsync(state);
+
+        // 3. Normalization Analysis (uses logical schema)
+        progressCallback("Performing 1NF-BCNF normalization & functional dependency analysis (normalization.md)...");
+
+        const string normSystem = "You are a Database Theorist conducting formal normal form and dependency proofs.";
+
+        var normPrompt = await promptService.RenderAsync("stage4_normalization.scriban",
+            new
+            {
+                requirements_doc = state.RequirementsDoc,
+                logical_doc = state.LogicalSchemaDoc
+            });
+
+        var rawNormalization =
+            (await llmService.GenerateAsync("Stage4_Normalization", normSystem, normPrompt)).Trim();
+
+        state.NormalizationDoc = await stateManager.WriteArtifactAsync("normalization.md", rawNormalization);
+        await stateManager.SaveAsync(state);
+
+        // 4. Assumptions & Ambiguities
+        progressCallback("Documenting design assumptions and boundary conditions (assumptions.md)...");
+
+        const string assumptionsSystem =
+            "You are a Software Architect cataloging technical assumptions and ambiguities.";
+
+        var assumptionsPrompt = await promptService.RenderAsync("stage4_assumptions.scriban",
+            new
+            {
+                requirements_doc = state.RequirementsDoc,
+                logical_doc = state.LogicalSchemaDoc
+            });
+
+        var rawAssumptions =
+            (await llmService.GenerateAsync("Stage4_Assumptions", assumptionsSystem, assumptionsPrompt)).Trim();
+
+        state.AssumptionsDoc = await stateManager.WriteArtifactAsync("assumptions.md", rawAssumptions);
+
+        // Advance stage
+        state.CurrentStage = WorkflowStage.RevisionLoop;
+        await stateManager.SaveAsync(state);
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Stages\Stage5RevisionLoop.cs ====================
+
+using System.Text;
+using System.Text.Json;
+using DbaAgent.Core.Models;
+using DbaAgent.Core.Services;
+using DbaAgent.Core.Validation;
+
+namespace DbaAgent.Core.Stages;
+
+public sealed class Stage5RevisionLoop(ILlmService llmService, IPromptService promptService, StateManager stateManager)
+{
+    public async Task<RevisionExecutionResult> ApplyChangeAsync(
+        SessionState state,
+        string userRequest,
+        Action<string> statusCallback
+    )
+    {
+        statusCallback("Analyzing modification request and computing file impact...");
+
+        // 1. Run Impact Analysis
+        const string impactSystem =
+            "You are a Database Architect evaluating change impacts. Respond strictly in valid JSON.";
+
+        var impactUser = await promptService.RenderAsync("stage5_impact_analysis.scriban",
+            new
+            {
+                selected_dbms = state.SelectedDbms,
+                user_request = userRequest
+            });
+
+        var impactRaw = await llmService.GenerateAsync("Stage5_ImpactAnalysis", impactSystem, impactUser);
+        var plan = ParseImpactPlan(impactRaw);
+
+        // Handle DBMS switch if requested
+        if (!string.IsNullOrWhiteSpace(plan.SwitchDbmsTo))
+        {
+            state.SelectedDbms = plan.SwitchDbmsTo;
+
+            if (!plan.AffectedFiles.Contains("dbms-choice.md", StringComparer.OrdinalIgnoreCase))
+            {
+                plan.AffectedFiles.Add("dbms-choice.md");
+            }
+
+            if (!plan.AffectedFiles.Contains("logical-schema.md", StringComparer.OrdinalIgnoreCase))
+            {
+                plan.AffectedFiles.Add("logical-schema.md");
+            }
+        }
+
+        // 2. Propagate updates across every affected file
+        var updatedFiles = new List<string>();
+
+        foreach (var fileName in plan.AffectedFiles)
+        {
+            var cleanName = fileName.Trim().ToLowerInvariant();
+            var currentContent = GetFileContentFromState(state, cleanName);
+
+            if (string.IsNullOrWhiteSpace(currentContent))
+            {
+                continue;
+            }
+
+            statusCallback($"Updating {cleanName} to reflect changes...");
+
+            var updateSystem = "You are a Principal Database Administrator updating project documentation.";
+
+            var updateUser = await promptService.RenderAsync("stage5_update_file.scriban",
+                new
+                {
+                    selected_dbms = state.SelectedDbms,
+                    file_name = cleanName,
+                    change_summary = plan.Summary,
+                    change_rationale = plan.Rationale,
+                    current_file_content = currentContent
+                });
+
+            var revisedContent =
+                await llmService.GenerateAsync($"Stage5_Update_{cleanName}", updateSystem, updateUser);
+
+            // 1. Sanitize the generated content before validation
+            var preparedContent = TextSanitizer.SanitizeMermaid(
+                TextSanitizer.StripOuterCodeFence(revisedContent.Trim())
+            );
+
+            // 2. Validate Mermaid diagrams in the relevant files
+            if (cleanName is "conceptual-model.md" or "logical-schema.md")
+            {
+                var validationResult = DocumentValidator.ValidateMermaidDiagram(preparedContent);
+
+                if (!validationResult.IsValid)
+                {
+                    throw new InvalidOperationException(
+                        $"Validation failed for {cleanName}:\n{validationResult.ErrorMessage}"
+                    );
+                }
+            }
+
+            // 3. Save only after validation succeeds
+            var sanitizedContent = await stateManager.WriteArtifactAsync(cleanName, preparedContent);
+
+            SetFileContentInState(state, cleanName, sanitizedContent);
+            updatedFiles.Add(cleanName);
+        }
+
+        // 3. Record entry into changelog.md
+        statusCallback("Recording change entry in changelog.md...");
+        var changelogEntry = BuildChangelogEntry(plan.Summary, plan.Rationale, userRequest, updatedFiles);
+
+        state.ChangelogDoc = string.IsNullOrWhiteSpace(state.ChangelogDoc)
+            ? $"# Design Modification Changelog\n\n{changelogEntry}"
+            : $"{state.ChangelogDoc.Trim()}\n\n---\n\n{changelogEntry}";
+
+        await stateManager.WriteArtifactAsync("changelog.md", state.ChangelogDoc);
+        await stateManager.SaveAsync(state);
+
+        return new RevisionExecutionResult(plan.Summary, plan.Rationale, updatedFiles);
+    }
+
+    public async Task FinalizeApprovalAsync(SessionState state)
+    {
+        state.IsApproved = true;
+        state.CurrentStage = WorkflowStage.SqlGeneration;
+
+        // Ensure changelog.md exists even if zero revisions were requested
+        if (string.IsNullOrWhiteSpace(state.ChangelogDoc))
+        {
+            state.ChangelogDoc =
+                "# Design Modification Changelog\n\n*No revisions requested. Initial baseline design approved directly.*";
+
+            await stateManager.WriteArtifactAsync("changelog.md", state.ChangelogDoc);
+        }
+
+        await stateManager.SaveAsync(state);
+    }
+
+    private static RevisionPlan ParseImpactPlan(string rawJson)
+    {
+        try
+        {
+            var start = rawJson.IndexOf('{');
+            var end = rawJson.LastIndexOf('}');
+            var cleaned = start != -1 && end > start ? rawJson.Substring(start, end - start + 1) : rawJson;
+
+            using var doc = JsonDocument.Parse(cleaned);
+            var root = doc.RootElement;
+
+            var summary = root.GetProperty("summary").GetString() ?? "Schema adjustment";
+            var rationale = root.GetProperty("rationale").GetString() ?? string.Empty;
+
+            var affectedFiles = new List<string>();
+
+            if (root.TryGetProperty("affected_files", out var filesElem) && filesElem.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in filesElem.EnumerateArray())
+                {
+                    var file = item.GetString();
+
+                    if (!string.IsNullOrWhiteSpace(file))
+                    {
+                        affectedFiles.Add(file);
+                    }
+                }
+            }
+
+            string? switchDbms = null;
+
+            if (root.TryGetProperty("switch_dbms_to", out var dbmsElem) && dbmsElem.ValueKind == JsonValueKind.String)
+            {
+                switchDbms = dbmsElem.GetString();
+            }
+
+            return new RevisionPlan(summary, rationale, affectedFiles, switchDbms);
+        }
+        catch
+        {
+            // Fallback: update core schema files if JSON parsing fails
+            return new RevisionPlan(
+                Summary: "Refactor requested by user",
+                Rationale: "Iterative design refinement",
+                AffectedFiles: ["conceptual-model.md", "logical-schema.md", "normalization.md", "assumptions.md"],
+                SwitchDbmsTo: null
+            );
+        }
+    }
+
+    private static string GetFileContentFromState(SessionState state, string fileName) => fileName switch
+    {
+        "requirements.md" => state.RequirementsDoc,
+        "dbms-choice.md" => state.DbmsChoiceDoc,
+        "conceptual-model.md" => state.ConceptualModelDoc,
+        "logical-schema.md" => state.LogicalSchemaDoc,
+        "normalization.md" => state.NormalizationDoc,
+        "assumptions.md" => state.AssumptionsDoc,
+        _ => string.Empty
+    };
+
+    private static void SetFileContentInState(SessionState state, string fileName, string content)
+    {
+        switch (fileName)
+        {
+            case "requirements.md": state.RequirementsDoc = content; break;
+            case "dbms-choice.md": state.DbmsChoiceDoc = content; break;
+            case "conceptual-model.md": state.ConceptualModelDoc = content; break;
+            case "logical-schema.md": state.LogicalSchemaDoc = content; break;
+            case "normalization.md": state.NormalizationDoc = content; break;
+            case "assumptions.md": state.AssumptionsDoc = content; break;
+        }
+    }
+
+    private static string BuildChangelogEntry(
+        string summary,
+        string rationale,
+        string rawPrompt,
+        List<string> affectedFiles
+    )
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"### [{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC] - {summary}");
+        sb.AppendLine($"**User Request:** *\"{rawPrompt}\"*");
+        sb.AppendLine($"**Rationale:** {rationale}");
+        sb.AppendLine("**Affected Files:**");
+
+        foreach (var file in affectedFiles)
+        {
+            sb.AppendLine($"- `{file}`");
+        }
+
+        return sb.ToString();
+    }
+}
+
+public sealed record RevisionPlan(
+    string Summary,
+    string Rationale,
+    List<string> AffectedFiles,
+    string? SwitchDbmsTo
+);
+
+public sealed record RevisionExecutionResult(
+    string Summary,
+    string Rationale,
+    List<string> UpdatedFiles
+);
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Stages\Stage6SqlGeneration.cs ====================
+
+using DbaAgent.Core.Models;
+using DbaAgent.Core.Services;
+
+namespace DbaAgent.Core.Stages;
+
+public sealed class Stage6SqlGeneration(ILlmService llmService, IPromptService promptService, StateManager stateManager)
+{
+    public async Task ExecuteAsync(SessionState state, Action<string> progressCallback)
+    {
+        // 1. Generate schema.sql
+        progressCallback($"Authoring DDL script (schema.sql) for {state.SelectedDbms}...");
+
+        var schemaSystem =
+            $"You are a Principal Database Administrator generating production DDL for {state.SelectedDbms}. Output pure SQL.";
+
+        var schemaUser = await promptService.RenderAsync("stage6_schema.scriban",
+            new
+            {
+                selected_dbms = state.SelectedDbms,
+                logical_doc = state.LogicalSchemaDoc,
+                assumptions_doc = state.AssumptionsDoc
+            });
+
+        var rawSchema = await llmService.GenerateAsync("Stage6_SchemaSql", schemaSystem, schemaUser);
+        state.SchemaSql = TextSanitizer.StripOuterCodeFence(rawSchema).Trim();
+
+        await stateManager.WriteArtifactAsync("schema.sql", state.SchemaSql);
+        await stateManager.SaveAsync(state);
+
+        // 2. Generate seed.sql using the finalized DDL to guarantee foreign key alignment
+        progressCallback($"Synthesizing realistic seed dataset (seed.sql) for {state.SelectedDbms}...");
+
+        var seedSystem =
+            $"You are a Principal DBA authoring realistic production test datasets for {state.SelectedDbms}. Output pure SQL.";
+
+        var seedUser = await promptService.RenderAsync("stage6_seed.scriban",
+            new
+            {
+                selected_dbms = state.SelectedDbms,
+                schema_sql = state.SchemaSql,
+                requirements_doc = state.RequirementsDoc
+            });
+
+        var rawSeed = await llmService.GenerateAsync("Stage6_SeedSql", seedSystem, seedUser);
+        state.SeedSql = TextSanitizer.StripOuterCodeFence(rawSeed).Trim();
+
+        await stateManager.WriteArtifactAsync("seed.sql", state.SeedSql);
+
+        // 3. Complete pipeline
+        state.CurrentStage = WorkflowStage.Completed;
+        await stateManager.SaveAsync(state);
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Stages\ValidationEngine.cs ====================
+
+using DbaAgent.Core.Models;
+using DbaAgent.Core.Services;
+
+namespace DbaAgent.Core.Stages;
+
+public sealed class ValidationEngine(
+    ILlmService llmService,
+    IPromptService promptService,
+    StateManager stateManager,
+    LlmCallLogger logger,
+    DbValidationConfig config)
+{
+    private const string RepairedSchemaDelimiter = "===REPAIRED_SCHEMA===";
+    private const string RepairedSeedDelimiter = "===REPAIRED_SEED===";
+
+    public async Task<bool> RunValidationLoopAsync(SessionState state, Action<string> statusCallback)
+    {
+        // 1. Resolve active scenario name dynamically from the output workspace directory
+        var scenarioName = Path.GetFileName(
+            stateManager.OutputDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+        );
+
+        if (string.IsNullOrWhiteSpace(scenarioName))
+        {
+            scenarioName = "default";
+        }
+
+        // 2. Instantiate validator with the target scenario name for automated DB isolation
+        IDbValidator validator = state.SelectedDbms.ToLowerInvariant() switch
+        {
+            "postgresql" or "postgres" => new PostgresValidator(config.PostgresConnectionString, scenarioName),
+            _ => throw new NotSupportedException(
+                $"Automated live validation for '{state.SelectedDbms}' is not configured.")
+        };
+
+        var maxAttempts = config.MaxRepairAttempts;
+
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            statusCallback(
+                $"Running validation on real {validator.DbmsName} instance (Attempt {attempt}/{maxAttempts})...");
+
+            var result = await validator.ValidateAsync(state.SchemaSql, state.SeedSql);
+
+            if (result.Success)
+            {
+                await logger.LogAsync(new LlmCallLog(
+                    Timestamp: DateTime.UtcNow,
+                    Stage: "ValidationLoop_Success",
+                    Attempt: attempt,
+                    SystemPrompt: "N/A - Direct DB Execution",
+                    UserPrompt: "Execute schema.sql and seed.sql",
+                    Response: "SUCCESS: Both schema.sql and seed.sql executed without errors.",
+                    DurationMs: 0,
+                    Success: true,
+                    ErrorMessage: null
+                ));
+
+                return true;
+            }
+
+            // Abort immediately on environment/network failures to prevent burning tokens on SQL repairs
+            if (result.FailedScriptName is "connection" or "provisioning")
+            {
+                throw new InvalidOperationException(
+                    $"{result.ErrorMessage}\nDetails: {result.ErrorDetail}");
+            }
+
+            statusCallback(
+                $"Validation failed in {result.FailedScriptName}: {result.ErrorMessage}. Requesting LLM self-healing repair...");
+
+            // Log execution failure
+            await logger.LogAsync(new LlmCallLog(
+                Timestamp: DateTime.UtcNow,
+                Stage: "ValidationLoop_Failure",
+                Attempt: attempt,
+                SystemPrompt: "N/A - Direct DB Execution",
+                UserPrompt: $"Executing {result.FailedScriptName}",
+                Response: string.Empty,
+                DurationMs: 0,
+                Success: false,
+                ErrorMessage: $"{result.ErrorMessage} | {result.ErrorDetail}"
+            ));
+
+            if (attempt == maxAttempts)
+            {
+                break;
+            }
+
+            // Invoke LLM self-healing repair
+            var systemPrompt = $"You are an expert {state.SelectedDbms} DBA repairing faulty SQL scripts.";
+
+            var userPrompt = await promptService.RenderAsync("stage6_sql_repair.scriban",
+                new
+                {
+                    selected_dbms = state.SelectedDbms,
+                    failed_script_name = result.FailedScriptName,
+                    error_message = $"{result.ErrorMessage} ({result.ErrorDetail})",
+                    schema_sql = state.SchemaSql,
+                    seed_sql = state.SeedSql
+                });
+
+            var repairOutput = await llmService.GenerateAsync("ValidationLoop_Repair", systemPrompt, userPrompt);
+            var (repairedSchema, repairedSeed) = ParseRepairOutput(repairOutput, state.SchemaSql, state.SeedSql);
+
+            state.SchemaSql = TextSanitizer.StripOuterCodeFence(repairedSchema).Trim();
+            state.SeedSql = TextSanitizer.StripOuterCodeFence(repairedSeed).Trim();
+
+            await stateManager.WriteArtifactAsync("schema.sql", state.SchemaSql);
+            await stateManager.WriteArtifactAsync("seed.sql", state.SeedSql);
+            await stateManager.SaveAsync(state);
+        }
+
+        return false;
+    }
+
+    private static (string RepairedSchema, string RepairedSeed) ParseRepairOutput(
+        string rawOutput,
+        string fallbackSchema,
+        string fallbackSeed
+    )
+    {
+        var schemaIndex = rawOutput.IndexOf(RepairedSchemaDelimiter, StringComparison.OrdinalIgnoreCase);
+        var seedIndex = rawOutput.IndexOf(RepairedSeedDelimiter, StringComparison.OrdinalIgnoreCase);
+
+        // Neither delimiter was returned: fallback
+        if (schemaIndex == -1 && seedIndex == -1)
+        {
+            return (fallbackSchema, fallbackSeed);
+        }
+
+        var repairedSchema = fallbackSchema;
+        var repairedSeed = fallbackSeed;
+
+        if (schemaIndex != -1 && seedIndex != -1 && seedIndex > schemaIndex)
+        {
+            var schemaStart = schemaIndex + RepairedSchemaDelimiter.Length;
+            repairedSchema = rawOutput.Substring(schemaStart, seedIndex - schemaStart).Trim();
+            repairedSeed = rawOutput.Substring(seedIndex + RepairedSeedDelimiter.Length).Trim();
+        }
+        else if (schemaIndex != -1 && seedIndex == -1)
+        {
+            repairedSchema = rawOutput.Substring(schemaIndex + RepairedSchemaDelimiter.Length).Trim();
+        }
+        else if (seedIndex != -1 && schemaIndex == -1)
+        {
+            repairedSeed = rawOutput.Substring(seedIndex + RepairedSeedDelimiter.Length).Trim();
+        }
+
+        return (
+            string.IsNullOrWhiteSpace(repairedSchema) ? fallbackSchema : repairedSchema,
+            string.IsNullOrWhiteSpace(repairedSeed) ? fallbackSeed : repairedSeed
+        );
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Validation\DatabaseProvisioner.cs ====================
+
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text.RegularExpressions;
+using Npgsql;
+
+namespace DbaAgent.Core.Validation;
+
+public static class DatabaseProvisioner
+{
+    /// <summary>
+    /// Ensures the Docker container is up and running on the target port.
+    /// </summary>
+    public async static Task EnsureDockerContainerRunningAsync(int port = 5433, string containerName = "pg-test")
+    {
+        if (IsPortOpen("localhost", port))
+            return;
+
+        // Try starting an existing stopped container first
+        var startProcess = Process.Start(new ProcessStartInfo
+        {
+            FileName = "docker",
+            Arguments = $"start {containerName}",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+
+        await startProcess!.WaitForExitAsync();
+
+        // If starting failed (container does not exist), create and run it
+        if (!IsPortOpen("localhost", port))
+        {
+            var runProcess = Process.Start(new ProcessStartInfo
+            {
+                FileName = "docker",
+                Arguments =
+                    $"run --name {containerName} -e POSTGRES_PASSWORD=postgres -p {port}:5432 -d postgres:16-alpine",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+
+            await runProcess!.WaitForExitAsync();
+        }
+
+        // Poll until PostgreSQL is accepting TCP connections (up to 15 seconds)
+        var stopwatch = Stopwatch.StartNew();
+
+        while (stopwatch.ElapsedMilliseconds < 15000)
+        {
+            if (IsPortOpen("localhost", port))
+            {
+                await Task.Delay(1000); // Allow internal Postgres daemon initialization
+                return;
+            }
+
+            await Task.Delay(500);
+        }
+
+        throw new InvalidOperationException(
+            $"PostgreSQL Docker container failed to bind port {port} within 15 seconds.");
+    }
+
+    /// <summary>
+    /// Connects to the admin 'postgres' database, creates the scenario database if missing, 
+    /// and returns the connection string configured for that scenario.
+    /// </summary>
+    public static async Task<string> PrepareScenarioDatabaseAsync(string baseConnectionString, string scenarioName)
+    {
+        var cleanScenario = Regex.Replace(scenarioName.Trim().ToLowerInvariant(), @"[^a-z0-9_]", "_");
+        var targetDbName = $"dba_agent_{cleanScenario}";
+
+        // 1. Build an admin connection string pointing to the maintenance 'postgres' database
+        var adminBuilder = new NpgsqlConnectionStringBuilder(baseConnectionString)
+        {
+            Database = "postgres"
+        };
+
+        // 2. Connect to admin DB and ensure target database exists
+        await using (var conn = new NpgsqlConnection(adminBuilder.ConnectionString))
+        {
+            await conn.OpenAsync();
+
+            await using var checkCmd = new NpgsqlCommand(
+                "SELECT 1 FROM pg_database WHERE datname = @dbname;",
+                conn);
+
+            checkCmd.Parameters.AddWithValue("dbname", targetDbName);
+
+            var exists = await checkCmd.ExecuteScalarAsync() is not null;
+
+            if (!exists)
+            {
+                // CREATE DATABASE cannot run within an ambient transaction block
+                await using var createCmd = new NpgsqlCommand($"CREATE DATABASE \"{targetDbName}\";", conn);
+                await createCmd.ExecuteNonQueryAsync();
+            }
+        }
+
+        // 3. Return the specific scenario connection string (in-memory only, no file edits)
+        var scenarioBuilder = new NpgsqlConnectionStringBuilder(baseConnectionString)
+        {
+            Database = targetDbName
+        };
+
+        return scenarioBuilder.ConnectionString;
+    }
+
+    private static bool IsPortOpen(string host, int port)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            var result = client.BeginConnect(host, port, null, null);
+            var success = result.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(500));
+            if (!success) return false;
+
+            client.EndConnect(result);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\Validation\DocumentValidator.cs ====================
+
+using System.Collections.Generic;
+
+namespace DbaAgent.Core.Validation
+{
+    public class ValidationResult
+    {
+        public bool IsValid { get; set; }
+        public string? ErrorMessage { get; set; }
+    }
+
+    public static class DocumentValidator
+    {
+        public static ValidationResult ValidateMermaidDiagram(string content)
+        {
+            var errors = new List<string>();
+
+            // 1. Check opening fence
+            if (!content.Contains("```mermaid"))
+            {
+                errors.Add("Missing opening '```mermaid' fence.");
+            }
+
+            // 2. Check closing fence
+            int openingIndex = content.IndexOf("```mermaid", StringComparison.Ordinal);
+            if (openingIndex != -1)
+            {
+                int closingIndex = content.IndexOf("```", openingIndex + 10, StringComparison.Ordinal);
+                if (closingIndex == -1)
+                {
+                    errors.Add("Missing closing '```' fence.");
+                }
+            }
+
+            // 3. Check for specific Mermaid ER diagram syntax
+            if (!content.Contains("erDiagram"))
+            {
+                errors.Add("The diagram must start with the keyword 'erDiagram'.");
+            }
+
+            return new ValidationResult
+            {
+                IsValid = errors.Count == 0,
+                ErrorMessage = errors.Count > 0 
+                    ? "Your output failed structural validation. Fix the following errors:\n- " + string.Join("\n- ", errors) 
+                    : null
+            };
+        }
+    }
+}
+
+==================== FILE: D:\Coding\C#\DbaAgent\DbaAgent.Core\DbaAgent.Core.csproj ====================
+
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.0-rc.3.26522.148" />
+      <PackageReference Include="Npgsql" Version="10.0.3" />
+      <PackageReference Include="OpenAI" Version="2.14.0" />
+      <PackageReference Include="Scriban" Version="7.5.3" />
+    </ItemGroup>
+
+</Project>
+

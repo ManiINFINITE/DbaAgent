@@ -20,6 +20,9 @@ public static partial class TextSanitizer
     [GeneratedRegex(@"^([A-Za-z][\w-]*)\s+([|}][|o]\s*(?:--|\.\.)\s*[|o][|{])\s+([A-Za-z][\w-]*)\s*(?::\s*(.*))?$")]
     private static partial Regex RelationshipRegex();
 
+    [GeneratedRegex(@"<think>.*?</think>\s*", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    private static partial Regex ThinkBlockRegex();
+
     /// <summary>
     /// Strips outermost markdown/sql code fence wrappers while leaving inner code fences (e.g., ```mermaid) untouched.
     /// </summary>
@@ -191,4 +194,9 @@ public static partial class TextSanitizer
 
         return keys.Count > 0 ? $"{type} {name} {string.Join(", ", keys)}" : $"{type} {name}";
     }
+
+    public static string StripThinkingBlocks(string rawText) =>
+        string.IsNullOrWhiteSpace(rawText)
+            ? string.Empty
+            : ThinkBlockRegex().Replace(rawText, string.Empty).Trim();
 }
